@@ -5,6 +5,7 @@ import { nowIso } from '../utils';
 import type { AuthBackend, AuthUser, Repo } from './types';
 import { notifyChange } from './events';
 import { SUPABASE_KEY, SUPABASE_URL } from './config';
+import { OFFLINE_MARKER, guardedFetch } from './health';
 
 /**
  * Cloud mode: Supabase Auth for accounts, Postgres for storage. Row Level
@@ -15,6 +16,10 @@ let client: SupabaseClient | null = null;
 export function supabase(): SupabaseClient {
   client ??= createClient(SUPABASE_URL, SUPABASE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true },
+    // guardedFetch gives every call a deadline, notices a 52x "origin down"
+    // page, and refuses background refreshes while the backend is unreachable
+    // so a paused project cannot spin the retry loop.
+    global: { fetch: guardedFetch },
   });
   return client;
 }
@@ -111,8 +116,17 @@ const check = <T,>(res: { data: T; error: { message: string; code?: string } | n
   return res.data;
 };
 
+const UNREACHABLE =
+  'Cannot reach the accounts service right now. The Supabase project behind CV Engine is paused, starting up, or no longer exists. Wait a minute and try again — if it keeps failing, check the project in the Supabase dashboard.';
+
 const authMessage = (m: string) =>
-  /invalid login credentials/i.test(m)
+  // Transport-level failures first: these are not credential problems, and
+  // telling someone their password is wrong when the server is down is worse
+  // than saying nothing.
+  new RegExp(OFFLINE_MARKER).test(m) ||
+  /failed to fetch|networkerror|load failed|fetch failed|aborted|timeout|retryable/i.test(m)
+    ? UNREACHABLE
+    : /invalid login credentials/i.test(m)
     ? 'Email or password is incorrect. First time here? Choose “Set up the admin account” to create it.'
     : /email not confirmed/i.test(m)
       ? 'Please confirm your email first — open the confirmation link Supabase sent to your inbox, then sign in.'
