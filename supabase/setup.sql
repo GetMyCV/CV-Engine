@@ -312,6 +312,11 @@ $$;
 revoke all on function public.questionnaire_open(uuid, text) from public;
 revoke all on function public.questionnaire_save(uuid, text, jsonb, boolean) from public;
 revoke all on function public.questionnaire_admin_save(uuid, text, jsonb, text, jsonb, timestamptz, timestamptz) from public;
+-- Supabase's default privileges grant EXECUTE on every new function in this
+-- schema to anon and authenticated by name, and revoking from PUBLIC does not
+-- take those away. The admin function must be revoked from anon explicitly, or
+-- a client holding only the public key can still call it.
+revoke all on function public.questionnaire_admin_save(uuid, text, jsonb, text, jsonb, timestamptz, timestamptz) from anon;
 grant execute on function public.questionnaire_open(uuid, text) to anon, authenticated;
 grant execute on function public.questionnaire_save(uuid, text, jsonb, boolean) to anon, authenticated;
 -- Admin only; row level security still has the final say inside it.
