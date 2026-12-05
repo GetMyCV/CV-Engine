@@ -39,6 +39,8 @@ export type TemplateRequest = {
   selection: Selection | null;
   /** Project created from the selection, if any. */
   projectId: string | null;
+  /** Short-link code, so the client gets /CV-Engine/<code>. */
+  code: string | null;
 };
 
 export const STATUS_LABEL: Record<RequestStatus, { label: string; className: string }> = {
@@ -50,7 +52,7 @@ export const STATUS_LABEL: Record<RequestStatus, { label: string; className: str
 
 export function newRequest(init: Partial<TemplateRequest> = {}): TemplateRequest {
   const now = nowIso();
-  return { id: uid(), clientName: '', clientEmail: '', clientPhone: '', designIds: [], category: 'all', message: '', status: 'sent', createdAt: now, updatedAt: now, selection: null, projectId: null, ...init };
+  return { id: uid(), clientName: '', clientEmail: '', clientPhone: '', designIds: [], category: 'all', message: '', status: 'sent', createdAt: now, updatedAt: now, selection: null, projectId: null, code: null, ...init };
 }
 
 /* ------------------------------------------------------------ encoding */
@@ -117,5 +119,8 @@ export function appUrl(path: string) {
   return `${typeof window !== 'undefined' ? window.location.origin : ''}${base}${path}`;
 }
 
-export const requestLinkUrl = (r: TemplateRequest, adminEmail: string) => appUrl(`/choose/?r=${encodeRequestLink(r, adminEmail)}`);
+/** The chooser path on its own, which is what a short link points at. */
+export const requestLinkPath = (r: TemplateRequest, adminEmail: string) => `/choose/?r=${encodeRequestLink(r, adminEmail)}`;
+
+export const requestLinkUrl = (r: TemplateRequest, adminEmail: string) => appUrl(requestLinkPath(r, adminEmail));
 export const selectionImportUrl = (s: Selection) => appUrl(`/requests/?import=${encodeSelection(s).slice(SELECTION_PREFIX.length)}`);

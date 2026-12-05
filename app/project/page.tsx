@@ -22,6 +22,8 @@ import { newLetter, placeholderValues } from '@/lib/letters/model';
 import { applyComposition, composeLetter, defaultCompose } from '@/lib/letters/compose';
 import { newLinkedIn } from '@/lib/linkedin/content';
 import { fromJson } from '@/lib/export/jsonresume';
+import { projectFileName } from '@/lib/export/project';
+import { exportProject } from '@/lib/project-io';
 import { clone, cx, debounce, downloadBlob, nowIso, slug, uid } from '@/lib/utils';
 import { isDocumentFile, toDocumentFile } from '@/lib/export/document';
 
@@ -98,6 +100,16 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
     load();
   };
   const exportJson = (d: DocumentRecord) => downloadBlob(new Blob([JSON.stringify(toDocumentFile(d), null, 2)], { type: 'application/json' }), `${slug(d.title)}.cv-engine.json`);
+  /** The whole project — details and every document — as one file. */
+  const exportWholeProject = async () => {
+    try {
+      const file = await exportProject(repo, project);
+      downloadBlob(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }), projectFileName(project.name));
+      toast(`Exported ${file.documents.length} ${file.documents.length === 1 ? 'document' : 'documents'}`, 'success');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Export failed', 'error');
+    }
+  };
   const importDocument = async (file: File) => {
     try {
       const raw = JSON.parse(await file.text());
@@ -142,6 +154,9 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
               <option key={s.id} value={s.id}>{s.label}</option>
             ))}
           </select>
+          <button className="btn-secondary" onClick={exportWholeProject} title="Download this project and all its documents as one .json file you can import again">
+            <Icon name="download" /> Export project
+          </button>
           <button className="btn-secondary" onClick={() => setEditing(true)}>
             <Icon name="settings" /> Project details
           </button>

@@ -18,12 +18,15 @@ import {
   STATUS_LABEL,
   decodeSelection,
   newRequest,
+  requestLinkPath,
   requestLinkUrl,
   type RequestStatus,
   type Selection,
   type TemplateRequest,
 } from '@/lib/requests';
 import { newIntake } from '@/lib/questionnaire';
+import { saveShortLink, shortUrl } from '@/lib/short-links';
+import { cloudEnabled } from '@/lib/store';
 import { cx } from '@/lib/utils';
 
 export default function RequestsPage() {
@@ -112,7 +115,16 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
   }, [params, requests, applySelection, router, toast, load]);
 
   const save = async (r: TemplateRequest) => {
-    await repo.saveRequest(r);
+    let next = r;
+    if (cloudEnabled) {
+      try {
+        const code = await saveShortLink(requestLinkPath(r, PRIMARY_ADMIN), { code: r.code, kind: 'templates', label: r.clientName });
+        next = { ...r, code };
+      } catch {
+        // The full link still works, so a short link is never worth blocking a save.
+      }
+    }
+    await repo.saveRequest(next);
     await load();
   };
 
@@ -274,7 +286,7 @@ function RequestCard({
   onQuestionnaire: () => void;
   onCopied: () => void;
 }) {
-  const url = requestLinkUrl(r, PRIMARY_ADMIN);
+  const url = r.code ? shortUrl(r.code) : requestLinkUrl(r, PRIMARY_ADMIN);
   const st = STATUS_LABEL[r.status];
   const text = `Hi ${r.clientName.split(' ')[0] || 'there'}, please choose your CV template here: ${url}`;
   const phone = r.clientPhone.replace(/[^\d]/g, '');

@@ -54,6 +54,32 @@ Nothing is ever lost: answers are written to the client's own browser on every k
 
 How the link stays safe: the table gives the public (anon) key **no access at all**. Clients reach exactly two security-definer functions — `questionnaire_open` and `questionnaire_save` — which check the link's secret before touching that one row, so a client cannot read, list or change anyone else's questionnaire. A client's save only ever replaces the `answers` key, so it can never wipe the details the admin entered; and the admin's own writes go through `questionnaire_admin_save`, which leaves the answers alone unless an answers code is being loaded. These rules are written down as a runnable check in [`supabase/tests/questionnaire_access.sql`](supabase/tests/questionnaire_access.sql).
 
+### Short links
+
+A questionnaire link carries its whole payload in the address — about 800 characters, which is unusable in a WhatsApp message. Every questionnaire and template request therefore gets a short one:
+
+```
+https://getmycv.github.io/CV-Engine/K7fmQ2xRn9Ts
+```
+
+The inbox shows it under the client's name and the Copy, WhatsApp and Email buttons all use it. A questionnaire made before short links existed gets one from the **Make a short link** button on its card.
+
+The code *is* the credential — following it hands over the questionnaire's secret — so codes are 12 characters from a 58-character alphabet (about 70 bits from the browser's CSPRNG), not the 6 or 7 a public shortener uses. The alphabet leaves out `0`, `O`, `1`, `l` and `I` so a client can read one off a screen. Codes are stable: editing a client's name or the greeting changes where the link points, never the address they were sent.
+
+GitHub Pages serves `404.html` for any path it has no file for, so `app/not-found.tsx` doubles as the resolver — it looks the code up, forwards, and otherwise shows a normal "page not found". A short link can only ever point at a path inside this app: both the database CHECK and `isInternalPath` reject `//evil.com` and `/\evil.com`, which a browser would otherwise follow off-site.
+
+### Export and import a whole project
+
+**Export project** on a project page downloads that project and every document in it as one `.json` file. **Import project** on the dashboard turns such a file back into a project.
+
+An import always creates a *new* project with new ids, so the same file can be imported as often as you like — as a backup, to move work to another device, or to reuse a finished application as the starting point for the next one. Ids and owners are deliberately left out of the file, and a CV written by an older version is filled out from the current model on the way in. Documents of a kind this version does not know are counted and reported rather than dropped silently.
+
+### Keeping Supabase awake
+
+A free Supabase project is paused after about a week of inactivity, and when that happened the site stayed up while sign-in and every saved answer quietly stopped working. [`.github/workflows/keep-supabase-awake.yml`](.github/workflows/keep-supabase-awake.yml) calls `public.ping()` every two days, which reads and writes a single row, so the project counts as in use. If the project cannot be reached the job fails on purpose, so GitHub emails you instead of the site breaking unnoticed.
+
+One caveat worth knowing: GitHub switches scheduled workflows off in a repository with no commits for 60 days. Any push turns them back on.
+
 How secure is this? In cloud mode, the database itself enforces admin-only access (`supabase/migrations/0002_admin_and_requests.sql`, `0003_questionnaires.sql`): only emails in the `admins` table can read or write anything, and clients can only add a selection. After creating the admin account, turn off "Allow new users to sign up" in Supabase → Authentication. In local mode the app refuses other emails, and all data stays in the admin's own browser, which no one else can reach.
 
 ## Features
