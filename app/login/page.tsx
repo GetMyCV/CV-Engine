@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Logo } from '@/components/AppShell';
 import { useAuth } from '@/components/AuthProvider';
 import { TextInput } from '@/components/ui/fields';
+import { BackendNotice } from '@/components/BackendNotice';
 
 function LoginForm() {
   const params = useSearchParams();
@@ -47,7 +48,8 @@ function LoginForm() {
         <div className="mx-auto mt-10 w-full max-w-sm">
           <h1 className="font-display text-2xl font-bold">{signup ? 'Set up the admin account' : 'Admin sign in'}</h1>
           <p className="mt-1 text-sm text-ink-mute">{signup ? 'First-time setup for the administrator on this device.' : 'This system is private to the administrator.'}</p>
-          <form onSubmit={submit} className="mt-6 space-y-4">
+          <div className="mt-6"><BackendNotice /></div>
+          <form onSubmit={submit} className="space-y-4">
             {signup && <TextInput label="Full name" value={name} onChange={setName} autoComplete="name" />}
             <TextInput label="Email" type="email" value={email} onChange={setEmail} autoComplete="email" />
             <TextInput label="Password" type="password" value={password} onChange={setPassword} autoComplete={signup ? 'new-password' : 'current-password'} hint={signup ? 'At least 8 characters.' : undefined} />
