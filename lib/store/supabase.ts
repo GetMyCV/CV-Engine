@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { DocumentRecord, Project } from '../types';
 import type { Selection, TemplateRequest } from '../requests';
+import { normalizeAnswers, type Intake, type IntakeStatus } from '../questionnaire';
 import { nowIso } from '../utils';
 import type { AuthBackend, AuthUser, Repo } from './types';
 import { notifyChange } from './events';
@@ -101,6 +102,40 @@ const toDoc = (d: DocumentRecord, owner: string): DocRow => ({
   updated_at: nowIso(),
 });
 
+type IntakeRow = {
+  id: string;
+  secret: string;
+  status: IntakeStatus;
+  data: Partial<Intake> | null;
+  client_updated_at: string | null;
+  submitted_at: string | null;
+};
+
+/**
+ * The whole questionnaire lives in `data`, but status and the two client
+ * timestamps are kept in columns as well: the client updates those through
+ * questionnaire_save(), so the columns — not the JSON — are authoritative.
+ */
+const fromIntakeRow = (r: IntakeRow): Intake => {
+  const d = (r.data ?? {}) as Partial<Intake>;
+  return {
+    id: r.id,
+    secret: r.secret,
+    clientName: d.clientName ?? '',
+    clientEmail: d.clientEmail ?? '',
+    clientPhone: d.clientPhone ?? '',
+    message: d.message ?? '',
+    requestId: d.requestId ?? null,
+    status: r.status,
+    answers: normalizeAnswers(d.answers),
+    createdAt: d.createdAt ?? r.client_updated_at ?? nowIso(),
+    updatedAt: d.updatedAt ?? nowIso(),
+    savedAt: r.client_updated_at,
+    submittedAt: r.submitted_at,
+    projectId: d.projectId ?? null,
+  };
+};
+
 export const SETUP_HINT = 'The database is not set up yet. In Supabase, open SQL Editor → New query, paste the whole of supabase/setup.sql from the CV-Engine repository and click Run. Then reload this page.';
 
 /** Turns raw PostgREST errors into messages that say what to do. */
@@ -183,6 +218,38 @@ class SupabaseRepo implements Repo {
   }
   async deleteRequest(id: string) {
     check(await supabase().from('template_requests').delete().eq('id', id));
+  }
+  async listIntakes() {
+    const rows = check(
+      await supabase().from('questionnaires').select('id, secret, status, data, client_updated_at, submitted_at').order('updated_at', { ascending: false }).limit(500),
+    ) as IntakeRow[];
+    return rows.map(fromIntakeRow);
+  }
+  async saveIntake(i: Intake, opts: { answers?: boolean } = {}) {
+    const next: Intake = { ...i, updatedAt: nowIso() };
+    const { answers, ...meta } = next;
+    check(
+      await supabase().rpc('questionnaire_admin_save', {
+        p_id: next.id,
+        p_secret: next.secret,
+        p_meta: meta,
+        p_status: next.status,
+        p_answers: opts.answers ? answers : null,
+        p_submitted_at: next.submittedAt,
+        p_client_updated_at: next.savedAt,
+      }),
+    );
+    return next;
+  }
+  async deleteIntake(id: string) {
+    check(await supabase().from('questionnaires').delete().eq('id', id));
+  }
+  watchIntakes(cb: () => void) {
+    const channel = supabase()
+      .channel(`questionnaires:${this.userId}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'questionnaires' }, () => cb())
+      .subscribe();
+    return () => void supabase().removeChannel(channel);
   }
   async listSubmittedSelections() {
     const rows = check(await supabase().from('template_selections').select('*').order('created_at', { ascending: false }).limit(500)) as {

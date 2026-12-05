@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId as useReactId, useRef } from 'react';
 import { cx } from '@/lib/utils';
 
 type Base = { label?: string; hint?: string; className?: string; id?: string };
@@ -18,10 +18,15 @@ export function Field({ label, hint, className, children, id }: Base & { childre
   );
 }
 
-let n = 0;
+/**
+ * React's own id generator. A module-level counter cannot be used here: it is
+ * shared by every render on the server, so the ids it produced never matched
+ * the ones the browser produced and hydration silently broke the link between
+ * each label and its input.
+ */
 const useId = (id?: string) => {
-  const r = useRef(id ?? `f${++n}`);
-  return r.current;
+  const generated = useReactId();
+  return id ?? generated;
 };
 
 export function TextInput({ label, hint, className, value, onChange, placeholder, type = 'text', id, autoComplete, list, maxLength }: Base & { value: string; onChange: (v: string) => void; placeholder?: string; type?: string; autoComplete?: string; list?: string; maxLength?: number }) {

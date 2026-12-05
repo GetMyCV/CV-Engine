@@ -1,5 +1,6 @@
 import type { DocumentRecord, Project } from '../types';
 import type { Selection, TemplateRequest } from '../requests';
+import { normalizeAnswers, type Intake } from '../questionnaire';
 import { nowIso, uid } from '../utils';
 import { kvDel, kvGet, kvSet } from './kv';
 import { notifyChange } from './events';
@@ -97,6 +98,26 @@ class LocalRepo implements Repo {
   }
   async listSubmittedSelections(): Promise<Selection[]> {
     return [];
+  }
+  private iKey = () => `u:${this.userId}:intakes`;
+  private async intakes() {
+    return ((await kvGet<Intake[]>(this.iKey())) ?? []).map((i) => ({ ...i, answers: normalizeAnswers(i.answers) }));
+  }
+  async listIntakes() {
+    return (await this.intakes()).sort((a, b) => (b.savedAt ?? b.updatedAt).localeCompare(a.savedAt ?? a.updatedAt));
+  }
+  async saveIntake(i: Intake, opts: { answers?: boolean } = {}) {
+    const all = await this.intakes();
+    const kept = all.find((x) => x.id === i.id);
+    const next = { ...i, answers: opts.answers || !kept ? i.answers : kept.answers, updatedAt: nowIso() };
+    const at = all.findIndex((x) => x.id === i.id);
+    if (at >= 0) all[at] = next;
+    else all.push(next);
+    await kvSet(this.iKey(), all);
+    return next;
+  }
+  async deleteIntake(id: string) {
+    await kvSet(this.iKey(), (await this.intakes()).filter((i) => i.id !== id));
   }
 }
 

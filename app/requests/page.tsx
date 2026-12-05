@@ -23,6 +23,7 @@ import {
   type Selection,
   type TemplateRequest,
 } from '@/lib/requests';
+import { newIntake } from '@/lib/questionnaire';
 import { cx } from '@/lib/utils';
 
 export default function RequestsPage() {
@@ -128,6 +129,17 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
     router.push(docHref(doc));
   };
 
+  /** Creates the CV questionnaire for this client and opens the inbox at it. */
+  const sendQuestionnaire = async (r: TemplateRequest) => {
+    const existing = (await repo.listIntakes().catch(() => [])).find((i) => i.requestId === r.id);
+    if (!existing) {
+      await repo.saveIntake(
+        newIntake({ clientName: r.clientName || r.selection?.name || '', clientEmail: r.clientEmail || r.selection?.email || '', clientPhone: r.clientPhone || r.selection?.phone || '', requestId: r.id }),
+      );
+    }
+    router.push('/intake');
+  };
+
   const shown = useMemo(() => (requests ?? []).filter((r) => filter === 'all' || r.status === filter), [requests, filter]);
   const counts = useMemo(() => {
     const c: Partial<Record<RequestStatus, number>> = {};
@@ -190,6 +202,7 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
               onStatus={(status) => save({ ...r, status })}
               onStart={() => startCv(r)}
               onOpenProject={() => router.push(`/project?id=${r.projectId}`)}
+              onQuestionnaire={() => sendQuestionnaire(r)}
               onCopied={() => toast('Link copied', 'success')}
             />
           ))}
@@ -248,6 +261,7 @@ function RequestCard({
   onStatus,
   onStart,
   onOpenProject,
+  onQuestionnaire,
   onCopied,
 }: {
   r: TemplateRequest;
@@ -257,6 +271,7 @@ function RequestCard({
   onStatus: (s: RequestStatus) => void;
   onStart: () => void;
   onOpenProject: () => void;
+  onQuestionnaire: () => void;
   onCopied: () => void;
 }) {
   const url = requestLinkUrl(r, PRIMARY_ADMIN);
@@ -300,6 +315,9 @@ function RequestCard({
           </button>
           <a className="btn-secondary btn-sm" href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer">WhatsApp</a>
           <a className="btn-secondary btn-sm" href={`mailto:${encodeURIComponent(r.clientEmail)}?subject=${encodeURIComponent('Choose your CV template')}&body=${encodeURIComponent(`${text}\n`)}`}>Email</a>
+          <button className="btn-secondary btn-sm" onClick={onQuestionnaire}>
+            <Icon name="file" className="h-3.5 w-3.5" /> Send CV questionnaire
+          </button>
           <a className="btn-ghost btn-sm" href={url} target="_blank" rel="noreferrer">Preview as client</a>
           <button className="btn-ghost btn-sm" onClick={onEdit}>Edit</button>
           <select className="input w-auto py-1 text-xs" value={r.status} onChange={(e) => onStatus(e.target.value as RequestStatus)} aria-label="Status">
