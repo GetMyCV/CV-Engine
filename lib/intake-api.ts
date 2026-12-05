@@ -1,5 +1,6 @@
 import { cloudEnabled } from './store';
 import { supabase } from './store/supabase';
+import { OFFLINE_MARKER } from './store/health';
 import { draftKey, normalizeAnswers, type IntakeAnswers, type IntakeLink, type IntakeStatus } from './questionnaire';
 
 /**
@@ -65,6 +66,9 @@ export async function saveRemote(link: Pick<IntakeLink, 'id' | 'secret'>, answer
 
 /** Turns raw PostgREST errors into something a client can act on. */
 function saveMessage(m: string) {
+  // guardedFetch (lib/store/health.ts) marks a backend that is down or
+  // unreachable, rather than letting the call fail as a bare "Failed to fetch".
+  if (new RegExp(OFFLINE_MARKER).test(m)) return 'Our server is not answering right now. Your answers are safe in this browser — try Save again in a few minutes, or use “Send by email” below.';
   if (/invalid questionnaire link/i.test(m)) return 'This questionnaire link is no longer valid. Please ask us for a new one.';
   if (/too large/i.test(m)) return 'These answers are too long to save. Please shorten the longest ones and try again.';
   if (/could not find the function|schema cache|pgrst202/i.test(m)) return 'The questionnaire is not set up on the server yet. Your answers are saved in this browser — please use “Send by email” below.';
