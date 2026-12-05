@@ -41,7 +41,20 @@ Letters are filled automatically from the project (role, company, job ad) and th
   - **Always:** the client can send a one-click email to the admin containing a selection link. Opening that link imports the choice; the code can also be pasted into "Import a selection".
 - **Build the CV.** "Start CV in this template" creates a project and a CV already set to the chosen design, with the client's name and contact details filled in.
 
-How secure is this? In cloud mode, the database itself enforces admin-only access (`supabase/migrations/0002_admin_and_requests.sql`): only emails in the `admins` table can read or write anything, and clients can only add a selection. After creating the admin account, turn off "Allow new users to sign up" in Supabase → Authentication. In local mode the app refuses other emails, and all data stays in the admin's own browser, which no one else can reach.
+### Client questionnaires (`/intake`, admin)
+
+Everything needed to write a CV, asked once, in a link the client can leave and come back to.
+
+1. **Create a questionnaire** for a client (name, WhatsApp, email, and the greeting they see) and send the link by WhatsApp, email or copy-paste. One link per client; it carries that questionnaire's own 32-character secret.
+2. **The client fills it in** at `/questionnaire` — the same 44 questions in 9 parts that we send on WhatsApp, with repeatable sections for jobs, degrees, projects, certificates and referees. No sign-in, no menu, nothing else of the app. They can **save**, close the tab, come back to the same link, change any answer, and **send** when they are done — and still change things afterwards.
+3. **Watch the answers arrive.** The inbox shows each client's progress and updates by itself: live through Supabase Realtime, and a quiet check every 20 seconds as a backstop. "Read the answers" shows every answer under its part.
+4. **Generate the CV.** One click turns the answers into a project and a CV draft: dates parsed, responsibilities and achievements split into bullets, skills grouped, languages and their levels read, certificates, projects, awards, volunteering, memberships and referees filled in, a summary drafted, and a CV region guessed from where the client wants to work. Anything that belongs off the CV — the job advert, notice period, skills to drop, deadlines — lands in the project notes.
+
+Nothing is ever lost: answers are written to the client's own browser on every keystroke, so a dropped connection or a closed tab costs nothing. If the database cannot be reached, the questionnaire says so plainly and offers a one-click email to the admin, a WhatsApp message, and an answers code starting with `CVQ1.` that **Paste answers code** loads straight into the inbox.
+
+How the link stays safe: the table gives the public (anon) key **no access at all**. Clients reach exactly two security-definer functions — `questionnaire_open` and `questionnaire_save` — which check the link's secret before touching that one row, so a client cannot read, list or change anyone else's questionnaire. A client's save only ever replaces the `answers` key, so it can never wipe the details the admin entered; and the admin's own writes go through `questionnaire_admin_save`, which leaves the answers alone unless an answers code is being loaded. These rules are written down as a runnable check in [`supabase/tests/questionnaire_access.sql`](supabase/tests/questionnaire_access.sql).
+
+How secure is this? In cloud mode, the database itself enforces admin-only access (`supabase/migrations/0002_admin_and_requests.sql`, `0003_questionnaires.sql`): only emails in the `admins` table can read or write anything, and clients can only add a selection. After creating the admin account, turn off "Allow new users to sign up" in Supabase → Authentication. In local mode the app refuses other emails, and all data stays in the admin's own browser, which no one else can reach.
 
 ## Features
 

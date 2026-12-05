@@ -1,5 +1,6 @@
 import type { DocumentRecord, Project } from '../types';
 import type { Selection, TemplateRequest } from '../requests';
+import type { Intake } from '../questionnaire';
 
 export type AuthUser = { id: string; email: string; name: string; mode: 'local' | 'cloud' };
 
@@ -18,6 +19,20 @@ export interface Repo {
   deleteRequest(id: string): Promise<void>;
   /** Selections clients submitted online (cloud mode only; empty otherwise). */
   listSubmittedSelections(): Promise<Selection[]>;
+  /** Intake questionnaires sent to clients, newest first. */
+  listIntakes(): Promise<Intake[]>;
+  /**
+   * Saves the questionnaire. The client's answers are left untouched unless
+   * `answers` is set, so editing a client's details can never wipe what they
+   * have typed while the admin page was open.
+   */
+  saveIntake(i: Intake, opts?: { answers?: boolean }): Promise<Intake>;
+  deleteIntake(id: string): Promise<void>;
+  /**
+   * Calls back whenever a client saves answers, so the admin inbox updates
+   * live. Only cloud mode can do this; returns an unsubscribe function.
+   */
+  watchIntakes?(cb: () => void): () => void;
 }
 
 export interface AuthBackend {

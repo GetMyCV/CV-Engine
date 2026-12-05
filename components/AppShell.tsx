@@ -20,6 +20,7 @@ export function Logo({ className = '' }: { className?: string }) {
 const NAV = [
   { href: '/dashboard', label: 'Projects', auth: true },
   { href: '/requests', label: 'Client requests', auth: true },
+  { href: '/intake', label: 'Questionnaires', auth: true },
   { href: '/templates', label: 'Templates' },
   { href: '/letters', label: 'Letter templates' },
   { href: '/ats-checker', label: 'ATS checker' },
