@@ -12,6 +12,7 @@ import type { DocumentRecord, Project, Region } from '@/lib/types';
 import { DOC_KINDS, REGIONS } from '@/lib/types';
 import type { Repo, AuthUser } from '@/lib/store';
 import { STATUSES, newProject } from '@/lib/projects';
+import { importProjectFile, parseProjectUpload } from '@/lib/project-io';
 import { cx } from '@/lib/utils';
 import { findLocalWorkspace } from '@/lib/store/migrate-local';
 
@@ -27,6 +28,7 @@ function Dashboard({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [filter, setFilter] = useState<'all' | Project['status']>('all');
   const [q, setQ] = useState('');
   const toast = useToast();
+  const router = useRouter();
   const [localCount, setLocalCount] = useState(0);
   useEffect(() => {
     if (user.mode !== 'cloud') return;
@@ -43,6 +45,21 @@ function Dashboard({ user, repo }: { user: AuthUser; repo: Repo }) {
       .then(() => setLoadError(''))
       .catch((e) => setLoadError(e instanceof Error ? e.message : 'Could not load your projects.'));
   }, [load, toast]);
+
+  /** Restores a whole project from an exported .json file, as a new project. */
+  const importProject = async (file: File) => {
+    try {
+      const parsed = await parseProjectUpload(file);
+      const { project, documents, skipped } = await importProjectFile(repo, user.id, parsed);
+      toast(
+        `Imported “${project.name}” with ${documents.length} ${documents.length === 1 ? 'document' : 'documents'}${skipped ? ` (${skipped} could not be read)` : ''}`,
+        'success',
+      );
+      router.push(`/project?id=${project.id}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Import failed', 'error');
+    }
+  };
 
   const shown = useMemo(
     () => (projects ?? []).filter((p) => (filter === 'all' ? p.status !== 'archived' : p.status === filter)).filter((p) => !q || `${p.name} ${p.company} ${p.targetRole}`.toLowerCase().includes(q.toLowerCase())),
@@ -62,9 +79,24 @@ function Dashboard({ user, repo }: { user: AuthUser; repo: Repo }) {
           <h1 className="font-display text-2xl font-bold">Hi {user.name.split(' ')[0] || 'there'} 👋</h1>
           <p className="text-sm text-ink-mute">Each project holds the CV, letters and LinkedIn kit for one job target.</p>
         </div>
-        <button className="btn-primary" onClick={() => setCreating(true)}>
-          <Icon name="plus" /> New project
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <label className="btn-secondary cursor-pointer" title="Restore a project from a .json file exported from CV Engine">
+            <Icon name="upload" /> Import project
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="sr-only"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) importProject(f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <button className="btn-primary" onClick={() => setCreating(true)}>
+            <Icon name="plus" /> New project
+          </button>
+        </div>
       </div>
 
       {localCount > 0 && (

@@ -11,6 +11,7 @@ import {
   decodeIntakeLink,
   emptyAnswers,
   encodeAnswers,
+  firstName,
   missingRequired,
   overallProgress,
   partProgress,
@@ -188,7 +189,7 @@ function Questionnaire() {
   const part = PARTS[step]!;
   const last = step === PARTS.length - 1;
   const missing = missingRequired(answers);
-  const greeting = link.name ? `Hi ${link.name.split(' ')[0]}` : 'Hello';
+  const greeting = firstName(link.name) ? `Hi ${firstName(link.name)}` : 'Hello';
 
   const send = async () => {
     if (missing.length) {

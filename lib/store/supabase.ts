@@ -126,6 +126,7 @@ const fromIntakeRow = (r: IntakeRow): Intake => {
     clientPhone: d.clientPhone ?? '',
     message: d.message ?? '',
     requestId: d.requestId ?? null,
+    code: d.code ?? null,
     status: r.status,
     answers: normalizeAnswers(d.answers),
     createdAt: d.createdAt ?? r.client_updated_at ?? nowIso(),

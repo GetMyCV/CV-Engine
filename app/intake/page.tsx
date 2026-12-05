@@ -18,6 +18,8 @@ import {
   PARTS,
   QUESTION_COUNT,
   decodeAnswers,
+  firstName,
+  intakeLinkPath,
   intakeLinkUrl,
   newIntake,
   overallProgress,
@@ -26,6 +28,7 @@ import {
 } from '@/lib/questionnaire';
 import type { AuthUser, Repo } from '@/lib/store';
 import { cloudEnabled } from '@/lib/store';
+import { saveShortLink, shortUrl } from '@/lib/short-links';
 import { cx } from '@/lib/utils';
 
 /**
@@ -103,8 +106,23 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
     };
   }, [repo, load]);
 
+  /**
+   * Saves the questionnaire and points its short link at the current path.
+   * The code is reused, so a client who already has the address keeps it even
+   * after their name or the greeting changes. A short link that cannot be
+   * written is not fatal — the full link still works — so it only warns.
+   */
   const save = async (i: Intake) => {
-    await repo.saveIntake(i);
+    let next = i;
+    if (cloudEnabled) {
+      try {
+        const code = await saveShortLink(intakeLinkPath(i, PRIMARY_ADMIN, i.clientPhone), { code: i.code, kind: 'questionnaire', label: i.clientName });
+        next = { ...i, code };
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'Could not make a short link — the full link still works.', 'error');
+      }
+    }
+    await repo.saveIntake(next);
     await load();
   };
 
@@ -238,6 +256,7 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
               }}
               onCopied={() => toast('Questionnaire link copied', 'success')}
               onStatus={(status) => save({ ...i, status })}
+              onShorten={() => save(i)}
             />
           ))}
         </div>
@@ -293,6 +312,7 @@ function IntakeCard({
   onDelete,
   onCopied,
   onStatus,
+  onShorten,
 }: {
   intake: Intake;
   onView: () => void;
@@ -302,11 +322,13 @@ function IntakeCard({
   onDelete: () => void;
   onCopied: () => void;
   onStatus: (s: IntakeStatus) => void;
+  onShorten: () => void;
 }) {
-  const url = intakeLinkUrl(intake, PRIMARY_ADMIN, intake.clientPhone);
+  const longUrl = intakeLinkUrl(intake, PRIMARY_ADMIN, intake.clientPhone);
+  const url = intake.code ? shortUrl(intake.code) : longUrl;
   const st = INTAKE_STATUS[intake.status];
   const p = overallProgress(intake.answers);
-  const first = intake.clientName.split(' ')[0] || 'there';
+  const first = firstName(intake.clientName) || 'there';
   const text = `Hi ${first}, please fill in your CV questionnaire here — you can save it and come back any time: ${url}`;
   const phone = intake.clientPhone.replace(/\D/g, '');
   return (
@@ -320,6 +342,15 @@ function IntakeCard({
         </span>
       </div>
       <p className="text-xs text-ink-mute">{[intake.clientEmail, intake.clientPhone].filter(Boolean).join(' · ')}</p>
+      <p className="mt-1 break-all text-xs">
+        {intake.code ? (
+          <span className="font-mono text-brand-700">{url.replace(/^https?:\/\//, '')}</span>
+        ) : (
+          <button className="font-semibold text-brand-700 hover:underline" onClick={onShorten}>
+            Make a short link
+          </button>
+        )}
+      </p>
 
       <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${intake.clientName} progress`}>
         <div className={cx('h-full rounded-full transition-all', intake.status === 'submitted' || intake.status === 'used' ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${Math.max(p.percent, 2)}%` }} />

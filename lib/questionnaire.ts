@@ -309,6 +309,8 @@ export type Intake = {
   message: string;
   /** Template request this questionnaire belongs to, if any. */
   requestId: string | null;
+  /** Short-link code, so the client gets /CV-Engine/<code> instead of the long URL. */
+  code: string | null;
   status: IntakeStatus;
   answers: IntakeAnswers;
   createdAt: string;
@@ -334,6 +336,7 @@ export function newIntake(init: Partial<Intake> = {}): Intake {
     clientPhone: '',
     message: DEFAULT_INTAKE_MESSAGE,
     requestId: null,
+    code: null,
     status: 'sent',
     answers: emptyAnswers(),
     createdAt: now,
@@ -375,6 +378,25 @@ export function normalizeAnswers(raw: unknown): IntakeAnswers {
     });
   }
   return { fields, groups };
+}
+
+/**
+ * The name to greet someone by. Sri Lankan clients often give a title, and
+ * "Hi Miss" or "Hi Mr" reads worse than no greeting at all — so titles and
+ * initials are stepped over to reach the actual given name.
+ */
+const TITLES = new Set(['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'prof', 'rev', 'eng', 'er', 'hon', 'sir', 'madam', 'master']);
+
+export function firstName(full: string): string {
+  const parts = (full ?? '').trim().split(/\s+/).filter(Boolean);
+  for (const part of parts) {
+    const bare = part.replace(/[.,]/g, '').toLowerCase();
+    if (!bare || TITLES.has(bare)) continue;
+    // Skip initials such as "W." or "A.A." and reach the spelled-out name.
+    if (bare.length < 2) continue;
+    return part.replace(/[.,]$/, '');
+  }
+  return parts[0]?.replace(/[.,]$/, '') ?? '';
 }
 
 /* --------------------------------------------------------------- progress */
@@ -525,7 +547,10 @@ export function appUrl(path: string) {
   return `${typeof window !== 'undefined' ? window.location.origin : ''}${base}${path}`;
 }
 
-export const intakeLinkUrl = (i: Intake, adminEmail: string, adminWhatsapp = '') => appUrl(`/questionnaire/?q=${encodeIntakeLink(i, adminEmail, adminWhatsapp)}`);
+/** The questionnaire path on its own, which is what a short link points at. */
+export const intakeLinkPath = (i: Intake, adminEmail: string, adminWhatsapp = '') => `/questionnaire/?q=${encodeIntakeLink(i, adminEmail, adminWhatsapp)}`;
+
+export const intakeLinkUrl = (i: Intake, adminEmail: string, adminWhatsapp = '') => appUrl(intakeLinkPath(i, adminEmail, adminWhatsapp));
 
 /** Where the client's answers live in their own browser, so nothing is lost. */
 export const draftKey = (id: string) => `cv-engine/intake/${id}`;
