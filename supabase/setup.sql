@@ -1,6 +1,7 @@
 -- CV Engine: complete database setup.
 -- Paste this whole file into Supabase -> SQL Editor -> New query -> Run.
--- Safe to run more than once. (Same as supabase/migrations/0001 + 0002 + 0003.)
+-- Safe to run more than once.
+-- (Same as supabase/migrations/0001 + 0002 + 0003 + 0004 + 0005.)
 
 -- CV Engine schema: one row per project, one row per document.
 -- Row Level Security limits every row to the signed-in owner.
@@ -341,3 +342,119 @@ $$;
 
 -- Realtime sends the whole row on an update, which the admin inbox needs.
 alter table public.questionnaires replica identity full;
+
+-- Keeps a free Supabase project from being paused for inactivity.
+--
+-- Supabase pauses a free project after about a week with no activity, which is
+-- what took CV Engine offline before: the site stayed up, but sign-in and every
+-- saved answer stopped working. A scheduled GitHub Action
+-- (.github/workflows/keep-supabase-awake.yml) calls public.ping() every couple
+-- of days, which both reads and writes, so the project counts as in use.
+--
+-- The heartbeat is one row that is updated in place. It never grows, holds no
+-- personal data, and is not readable through the API: only the function below
+-- touches it.
+
+create table if not exists public.heartbeats (
+  -- A boolean primary key fixed at true: the table can only ever hold one row.
+  id boolean primary key default true check (id),
+  beat_at timestamptz not null default now(),
+  beats bigint not null default 0
+);
+insert into public.heartbeats (id) values (true) on conflict (id) do nothing;
+
+alter table public.heartbeats enable row level security;
+-- No policies at all: not readable or writable through PostgREST by anyone.
+
+create or replace function public.ping() returns timestamptz
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  beat timestamptz;
+begin
+  update public.heartbeats
+     set beat_at = now(), beats = beats + 1
+   where id = true
+  returning beat_at into beat;
+  return beat;
+end;
+$$;
+
+-- Callable without signing in, so the scheduled job needs only the public key.
+-- It can do nothing but bump that single row.
+revoke all on function public.ping() from public;
+grant execute on function public.ping() to anon, authenticated;
+
+-- Short links: getmycv.github.io/CV-Engine/<code>
+--
+-- A questionnaire link carries its whole payload in the URL, which runs to
+-- roughly 800 characters — unusable in a WhatsApp message. A short link stores
+-- that long path against a short code, so the client gets a tidy address.
+--
+-- The code IS the credential: whoever has it is sent to the questionnaire and
+-- its secret. Codes are therefore 12 characters from a 58-character alphabet
+-- (about 70 bits), generated with the browser's CSPRNG — far beyond guessing.
+-- They are deliberately longer than a bit.ly code, which protects nothing.
+--
+-- Only the administrator can create or list them. Anyone may follow one, which
+-- is the whole point, so resolving goes through a security-definer function
+-- rather than read access to the table.
+
+create table if not exists public.short_links (
+  code text primary key check (code ~ '^[A-Za-z0-9]{6,32}$'),
+  owner_id uuid not null references auth.users (id) on delete cascade default auth.uid(),
+  -- A path inside this app, so a short link can never send someone to another
+  -- site. It must start with "/" followed by something that is not "/" or
+  -- "\\": a browser reads "//evil.com" (and in places "/\\evil.com") as a
+  -- protocol-relative URL and would leave the site, which "starts with /"
+  -- alone does not catch.
+  target text not null check (target ~ '^/[^/\\]' and char_length(target) between 2 and 4000),
+  kind text not null default 'link' check (kind in ('questionnaire', 'templates', 'link')),
+  label text not null default '' check (char_length(label) <= 200),
+  hits integer not null default 0,
+  created_at timestamptz not null default now(),
+  last_hit_at timestamptz
+);
+
+create index if not exists short_links_owner_idx on public.short_links (owner_id, created_at desc);
+
+alter table public.short_links enable row level security;
+
+drop policy if exists "short_links: admin" on public.short_links;
+create policy "short_links: admin" on public.short_links
+  for all to authenticated
+  using ((select auth.uid()) = owner_id and (select public.is_admin()))
+  with check ((select auth.uid()) = owner_id and (select public.is_admin()));
+
+-- Follows a short link. Returns the path to go to, or null for anything that
+-- is not a live code — a wrong code and a missing one look exactly the same.
+create or replace function public.short_link_resolve(p_code text)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  found text;
+begin
+  if p_code is null or p_code !~ '^[A-Za-z0-9]{6,32}$' then
+    return null;
+  end if;
+  update public.short_links s
+     set hits = s.hits + 1, last_hit_at = now()
+   where s.code = p_code
+  returning s.target into found;
+  return found;
+end;
+$$;
+
+revoke all on function public.short_link_resolve(text) from public;
+grant execute on function public.short_link_resolve(text) to anon, authenticated;
+
+-- Supabase's default privileges hand EXECUTE to anon by name for every new
+-- function in this schema, so anything meant for the admin alone has to be
+-- revoked from anon explicitly (see 0003 for the same point).
