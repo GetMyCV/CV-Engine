@@ -24,7 +24,7 @@ import {
   type Selection,
   type TemplateRequest,
 } from '@/lib/requests';
-import { newIntake } from '@/lib/questionnaire';
+import { intakeLinkPath, newIntake } from '@/lib/questionnaire';
 import { saveShortLink, shortUrl } from '@/lib/short-links';
 import { cloudEnabled } from '@/lib/store';
 import { cx } from '@/lib/utils';
@@ -138,6 +138,10 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
     cv.design = { ...cv.design, designId: sel.designId, pageSize: REGION_RULES.international.pageSize };
     const doc = await repo.saveDocument(newDocument(project, 'cv', `CV — ${r.clientName || sel.name}`, cv));
     await repo.saveRequest({ ...r, status: 'in-progress', projectId: project.id });
+    // Keep the three in step: a questionnaire already sent for this client now
+    // belongs to the project the CV is being built in.
+    const intake = (await repo.listIntakes().catch(() => [])).find((i) => i.requestId === r.id && !i.projectId);
+    if (intake) await repo.saveIntake({ ...intake, projectId: project.id });
     router.push(docHref(doc));
   };
 
@@ -145,9 +149,20 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
   const sendQuestionnaire = async (r: TemplateRequest) => {
     const existing = (await repo.listIntakes().catch(() => [])).find((i) => i.requestId === r.id);
     if (!existing) {
-      await repo.saveIntake(
-        newIntake({ clientName: r.clientName || r.selection?.name || '', clientEmail: r.clientEmail || r.selection?.email || '', clientPhone: r.clientPhone || r.selection?.phone || '', requestId: r.id }),
-      );
+      const client = {
+        name: r.clientName || r.selection?.name || '',
+        email: r.clientEmail || r.selection?.email || '',
+        phone: r.clientPhone || r.selection?.phone || '',
+      };
+      let intake = newIntake({ clientName: client.name, clientEmail: client.email, clientPhone: client.phone, requestId: r.id, projectId: r.projectId });
+      if (cloudEnabled) {
+        try {
+          intake = { ...intake, code: await saveShortLink(intakeLinkPath(intake, PRIMARY_ADMIN, client.phone), { kind: 'questionnaire', label: client.name }) };
+        } catch {
+          // The full link still works without a short one.
+        }
+      }
+      await repo.saveIntake(intake, { answers: true });
     }
     router.push('/intake');
   };
@@ -314,6 +329,11 @@ function RequestCard({
           </div>
         )}
         <div className="mt-3 flex flex-wrap gap-2">
+          {r.projectId && !r.selection && (
+            <button className="btn-secondary btn-sm" onClick={onOpenProject}>
+              <Icon name="folder" className="h-3.5 w-3.5" /> Open CV project
+            </button>
+          )}
           {r.selection &&
             (r.projectId ? (
               <button className="btn-primary btn-sm" onClick={onOpenProject}>Open CV project</button>

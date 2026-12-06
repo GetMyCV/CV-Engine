@@ -143,6 +143,12 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
     );
     const doc = await repo.saveDocument(newDocument(project, 'cv', `CV — ${name}`, cv));
     await repo.saveIntake({ ...i, status: 'used', projectId: project.id });
+    // Keep the three in step: the template request this questionnaire came
+    // from now belongs to the project as well.
+    if (i.requestId) {
+      const request = (await repo.listRequests().catch(() => [])).find((r) => r.id === i.requestId && !r.projectId);
+      if (request) await repo.saveRequest({ ...request, projectId: project.id });
+    }
     await load();
     toast('CV draft created from the questionnaire', 'success');
     router.push(docHref(doc));

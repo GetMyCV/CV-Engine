@@ -24,6 +24,10 @@ import { newLinkedIn } from '@/lib/linkedin/content';
 import { fromJson } from '@/lib/export/jsonresume';
 import { projectFileName } from '@/lib/export/project';
 import { exportProject } from '@/lib/project-io';
+import ClientJourneyPanel from '@/components/ClientJourney';
+import { findJourney, startQuestionnaire, startTemplateSelection, type ClientDetails, type ClientJourney } from '@/lib/client-journey';
+import type { TemplateRequest } from '@/lib/requests';
+import type { Intake } from '@/lib/questionnaire';
 import { clone, cx, debounce, downloadBlob, nowIso, slug, uid } from '@/lib/utils';
 import { isDocumentFile, toDocumentFile } from '@/lib/export/document';
 
@@ -49,6 +53,8 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
   const [allDocs, setAllDocs] = useState<DocumentRecord[]>([]);
+  const [requests, setRequests] = useState<TemplateRequest[]>([]);
+  const [intakes, setIntakes] = useState<Intake[]>([]);
   const [adding, setAdding] = useState<DocKind | null>(params.get('new') ? 'cv' : null);
   const [editing, setEditing] = useState(false);
 
@@ -58,10 +64,21 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   }, [params, router, id]);
 
   const load = useCallback(async () => {
-    const [p, d, all] = await Promise.all([repo.getProject(id), repo.listDocuments(id), repo.listDocuments()]);
+    const [p, d, all, reqs, ints] = await Promise.all([
+      repo.getProject(id),
+      repo.listDocuments(id),
+      repo.listDocuments(),
+      // A client's request and questionnaire point at the project, so they are
+      // read here rather than mirrored onto it. Neither is essential to the
+      // page, so a failure to load them must not hide the project.
+      repo.listRequests().catch(() => [] as TemplateRequest[]),
+      repo.listIntakes().catch(() => [] as Intake[]),
+    ]);
     setProject(p);
     setDocs(d);
     setAllDocs(all);
+    setRequests(reqs);
+    setIntakes(ints);
   }, [repo, id]);
   useEffect(() => {
     load().catch((e) => toast(e.message, 'error'));
@@ -99,6 +116,26 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
     await repo.deleteDocument(d.id);
     load();
   };
+  const journey: ClientJourney = findJourney(project, requests, intakes);
+  const sendTemplates = async (client: ClientDetails, message: string) => {
+    try {
+      await startTemplateSelection(repo, project, client, message);
+      toast('Template link ready — copy it to your client.', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not create the link', 'error');
+    }
+  };
+  const sendQuestionnaire = async (client: ClientDetails, message: string) => {
+    try {
+      await startQuestionnaire(repo, project, client, message, journey.request?.id ?? null);
+      toast('Questionnaire link ready — copy it to your client.', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not create the link', 'error');
+    }
+  };
+
   const exportJson = (d: DocumentRecord) => downloadBlob(new Blob([JSON.stringify(toDocumentFile(d), null, 2)], { type: 'application/json' }), `${slug(d.title)}.cv-engine.json`);
   /** The whole project — details and every document — as one file. */
   const exportWholeProject = async () => {
@@ -162,6 +199,13 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
           </button>
         </div>
       </div>
+
+      <ClientJourneyPanel
+        journey={journey}
+        onStartTemplates={sendTemplates}
+        onStartQuestionnaire={sendQuestionnaire}
+        onCopied={(what) => toast(`${what} copied`, 'success')}
+      />
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
         <div>
