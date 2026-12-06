@@ -19,8 +19,28 @@ export async function exportProject(repo: Repo, project: Project) {
 
 export type ImportResult = { project: Project; documents: DocumentRecord[]; skipped: number };
 
+/**
+ * Keeps an imported project apart from one of the same name that is already
+ * here — importing a backup of a project you still have otherwise leaves two
+ * cards you cannot tell apart.
+ */
+export function uniqueProjectName(name: string, taken: string[]): string {
+  const existing = new Set(taken.map((n) => n.trim().toLowerCase()));
+  if (!existing.has(name.trim().toLowerCase())) return name;
+  const base = `${name} (imported)`;
+  if (!existing.has(base.toLowerCase())) return base;
+  for (let n = 2; n < 500; n++) {
+    const candidate = `${name} (imported ${n})`;
+    if (!existing.has(candidate.toLowerCase())) return candidate;
+  }
+  return base;
+}
+
 export async function importProjectFile(repo: Repo, ownerId: string, parsed: ParsedProjectFile): Promise<ImportResult> {
-  const project = await repo.saveProject(newProject(ownerId, { ...parsed.project, color: parsed.project.color || undefined }));
+  const taken = await repo.listProjects().then((all) => all.map((p) => p.name)).catch(() => [] as string[]);
+  const project = await repo.saveProject(
+    newProject(ownerId, { ...parsed.project, name: uniqueProjectName(parsed.project.name, taken), color: parsed.project.color || undefined }),
+  );
   const documents: DocumentRecord[] = [];
   for (const d of parsed.documents) {
     const doc = newDocument(project, d.kind, d.title, d.data);

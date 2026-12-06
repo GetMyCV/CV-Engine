@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_IMPORT_DOCUMENTS, isProjectFile, projectFileName, readProjectFile, toProjectFile } from '../lib/export/project';
 import { newDocument, newProject } from '../lib/projects';
+import { uniqueProjectName } from '../lib/project-io';
 import { emptyCv } from '../lib/cv-model';
 import type { DocumentRecord, Project } from '../lib/types';
 
@@ -137,4 +138,16 @@ test('a file whose documents are all unreadable says so', () => {
 test('the download gets a tidy filename', () => {
   assert.equal(projectFileName('Data Analyst · Acme (Pvt) Ltd'), 'data-analyst-acme-pvt-ltd.cv-engine-project.json');
   assert.equal(projectFileName('   '), 'project.cv-engine-project.json');
+});
+
+test('an imported project is told apart from one of the same name', () => {
+  assert.equal(uniqueProjectName('Data Analyst · Acme', []), 'Data Analyst · Acme', 'a free name is left alone');
+  assert.equal(uniqueProjectName('Data Analyst · Acme', ['Something else']), 'Data Analyst · Acme');
+  assert.equal(uniqueProjectName('Data Analyst · Acme', ['Data Analyst · Acme']), 'Data Analyst · Acme (imported)');
+  assert.equal(
+    uniqueProjectName('Data Analyst · Acme', ['Data Analyst · Acme', 'Data Analyst · Acme (imported)']),
+    'Data Analyst · Acme (imported 2)',
+  );
+  // Case and stray spaces should not let a duplicate through.
+  assert.equal(uniqueProjectName('My Project', ['  my project  ']), 'My Project (imported)');
 });
