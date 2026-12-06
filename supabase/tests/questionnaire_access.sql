@@ -63,6 +63,11 @@ select public.questionnaire_save('11111111-1111-4111-8111-111111111111', '012345
 update public.questionnaires set owner_id = '00000000-0000-4000-8000-000000000009';
 delete from public.questionnaires;
 
+\echo '>> anon may NOT execute the admin function   EXPECT: f'
+reset role;
+select has_function_privilege('anon', 'public.questionnaire_admin_save(uuid,text,jsonb,text,jsonb,timestamptz,timestamptz)', 'execute');
+set role anon;
+
 \echo '>> a client calling the admin function   EXPECT: permission denied'
 select public.questionnaire_admin_save('11111111-1111-4111-8111-111111111111', '0123456789abcdef0123456789abcdef', '{}'::jsonb, 'sent');
 

@@ -14,3 +14,7 @@ grant select on auth._session to anon, authenticated;
 grant execute on function auth.uid(), auth.jwt() to anon, authenticated;
 -- PostgREST grants table rights and lets row level security do the filtering.
 alter default privileges in schema public grant all on tables to authenticated;
+-- Supabase ships these default privileges, so every function created in the
+-- public schema is executable by anon and authenticated unless it is revoked
+-- from those roles by name. Revoking from PUBLIC alone does not remove them.
+alter default privileges in schema public grant execute on functions to anon, authenticated;
