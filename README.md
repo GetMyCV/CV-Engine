@@ -54,6 +54,28 @@ Nothing is ever lost: answers are written to the client's own browser on every k
 
 How the link stays safe: the table gives the public (anon) key **no access at all**. Clients reach exactly two security-definer functions — `questionnaire_open` and `questionnaire_save` — which check the link's secret before touching that one row, so a client cannot read, list or change anyone else's questionnaire. A client's save only ever replaces the `answers` key, so it can never wipe the details the admin entered; and the admin's own writes go through `questionnaire_admin_save`, which leaves the answers alone unless an answers code is being loaded. These rules are written down as a runnable check in [`supabase/tests/questionnaire_access.sql`](supabase/tests/questionnaire_access.sql).
 
+### One client, one project
+
+A project is the work; a template request and a questionnaire are the two things the client is asked to do. Both already point at the project they belong to, and that single reference is the only link kept — nothing is mirrored back onto the project, so the two can never disagree.
+
+Every project page opens with a **Client** panel showing where that client has got to:
+
+- **Template selection** — not sent / waiting / which design they chose and when
+- **CV questionnaire** — not sent / how much they have answered / answers received
+
+From there you can **send either link without leaving the project**: name the client once, and the request or questionnaire is created already attached to the project, with its short link made in the same step. Copy, WhatsApp and the link shown are all the short address.
+
+The link stays in step whichever end you start from:
+
+| You start with | What happens |
+| --- | --- |
+| A project | Send either link from the Client panel; both are attached to it |
+| A template request | **Send CV questionnaire** carries the project across too |
+| **Start CV in this template** | The questionnaire already sent to that client joins the new project |
+| **Generate the CV** from answers | The template request that questionnaire came from joins it as well |
+
+Client details follow the same rule: whatever the client typed themselves beats what you typed when sending the link, so a name corrected on the questionnaire is the one the project shows.
+
 ### Short links
 
 A questionnaire link carries its whole payload in the address — about 800 characters, which is unusable in a WhatsApp message. Every questionnaire and template request therefore gets a short one:
