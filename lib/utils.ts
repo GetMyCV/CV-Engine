@@ -9,6 +9,16 @@ export const clone = <T,>(v: T): T => (typeof structuredClone === 'function' ? s
 
 export const filled = (s?: string | null): s is string => Boolean(s && s.trim());
 
+/**
+ * True only for a path inside this app.
+ *
+ * "Starts with a slash" is not enough: a browser reads "//evil.com" as a URL
+ * on another site, and in places "/\\evil.com" too, so either would send a
+ * visitor off the site while looking like a local path. Used for the sign-in
+ * redirect and for short-link targets, which both take a path from the URL.
+ */
+export const isInternalPath = (target: string) => /^\/[^/\\]/.test(target);
+
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(' ');
 
 export const wordCount = (text: string) => (text.trim() ? text.trim().split(/\s+/).length : 0);

@@ -104,6 +104,21 @@ One caveat worth knowing: GitHub switches scheduled workflows off in a repositor
 
 How secure is this? In cloud mode, the database itself enforces admin-only access (`supabase/migrations/0002_admin_and_requests.sql`, `0003_questionnaires.sql`): only emails in the `admins` table can read or write anything, and clients can only add a selection. After creating the admin account, turn off "Allow new users to sign up" in Supabase → Authentication. In local mode the app refuses other emails, and all data stays in the admin's own browser, which no one else can reach.
 
+## Security
+
+The access model is written down as runnable checks under `supabase/tests/`, so the rules below can be proved rather than taken on trust.
+
+- **The public key can do three things and nothing else:** open and save one questionnaire (with its secret), follow a short link, and file one template selection against a request that really exists. Every table refuses it directly; each of those paths is a security-definer function that checks first.
+- **Only paths inside this app** are ever followed from a URL — the sign-in redirect and short links share one rule (`isInternalPath`), because "starts with a slash" lets `//evil.com` through and a browser treats that as another website.
+- **Admin-only at the database, not just in the app.** Every project, document, request, questionnaire and short link is restricted by Row Level Security to the signed-in administrator; the client pages never sign in at all.
+- **Content Security Policy and referrer policy** are set as meta tags (GitHub Pages cannot send headers). The policy lists only the hosts the app uses, so an injected script would have nowhere to send what it took. The referrer policy matters because a questionnaire link carries its secret in the query string.
+- **Secrets are 32 hex characters, short codes 12 of 58** — roughly 128 and 70 bits, from the browser's CSPRNG.
+
+Two things the database cannot enforce on its own, and that are worth checking in the Supabase dashboard:
+
+1. **Authentication → Sign In / Providers → "Allow new users to sign up" must be OFF.** The publishable key is in the site's JavaScript, so while this is on anyone can create an account. Row Level Security means such an account can read and write nothing, but there is no reason to allow it.
+2. **Rate limiting.** The functions open to the public key are bounded by what they can do (one row, one request, a capped number of selections), not by how often they may be called. Supabase's built-in rate limits apply; nothing in this app adds more.
+
 ## Features
 
 **CV builder**

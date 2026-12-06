@@ -14,10 +14,53 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#2349D3' };
 
+/**
+ * Security headers, as meta tags.
+ *
+ * GitHub Pages serves static files and cannot send headers, so the two that
+ * work from a meta tag are set here.
+ *
+ * The referrer policy is the important one: a questionnaire link carries its
+ * secret in the query string, and this page loads fonts from another origin.
+ * Browsers default to strict-origin-when-cross-origin, which already keeps the
+ * path out of the Referer header, but a default is not a guarantee — this says
+ * it outright, and never sends a path anywhere but our own pages.
+ *
+ * The policy below is what the app actually needs and nothing more, so an
+ * injected script would have nowhere to send what it stole. 'unsafe-inline'
+ * for scripts is unavoidable: a static export hydrates from inline script
+ * tags and cannot use a nonce.
+ */
+const CONNECT = [
+  "'self'",
+  process.env.NEXT_PUBLIC_SUPABASE_URL,
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/^https:/, 'wss:'),
+  process.env.NEXT_PUBLIC_API_BASE,
+  'https://api.web3forms.com',
+]
+  .filter(Boolean)
+  .join(' ');
+
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' data: https://fonts.gstatic.com",
+  "img-src 'self' data: blob:",
+  `connect-src ${CONNECT}`,
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "frame-src 'none'",
+].join('; ');
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <head>
+        <meta httpEquiv="Content-Security-Policy" content={CSP} />
+        <meta name="referrer" content="strict-origin-when-cross-origin" />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         {/* eslint-disable-next-line @next/next/no-page-custom-font */}

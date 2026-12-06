@@ -5,6 +5,7 @@ import { Logo } from '@/components/AppShell';
 import { useAuth } from '@/components/AuthProvider';
 import { TextInput } from '@/components/ui/fields';
 import { BackendNotice } from '@/components/BackendNotice';
+import { isInternalPath } from '@/lib/utils';
 
 function LoginForm() {
   const params = useSearchParams();
@@ -17,10 +18,14 @@ function LoginForm() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const next = params.get('next') || '/dashboard';
+  // Only a path inside this app: '//evil.com' starts with a slash but sends
+  // the visitor to another site, which turns the sign-in page into a
+  // convincing phishing hop.
+  const rawNext = params.get('next') || '';
+  const next = isInternalPath(rawNext) ? rawNext : '/dashboard';
 
   useEffect(() => {
-    if (user) router.replace(next.startsWith('/') ? next : '/dashboard');
+    if (user) router.replace(next);
   }, [user, router, next]);
 
   const submit = async (e: React.FormEvent) => {
