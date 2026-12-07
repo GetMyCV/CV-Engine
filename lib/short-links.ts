@@ -1,3 +1,4 @@
+import { isInternalPath } from './utils';
 import { cloudEnabled } from './store';
 import { supabase } from './store/supabase';
 
@@ -45,12 +46,9 @@ export function makeCode(length = CODE_LENGTH): string {
   return out.join('');
 }
 
-/**
- * True when a target is a path inside this app. A browser reads "//host" — and
- * in places "/\host" — as a URL on another site, so "starts with a slash" is
- * not enough on its own. The same rule is a CHECK constraint on the table.
- */
-export const isInternalPath = (target: string) => /^\/[^/\\]/.test(target);
+// Re-exported for callers that import it from here; the same rule is also
+// a CHECK constraint on the short_links table.
+export { isInternalPath };
 
 const base = () => process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 

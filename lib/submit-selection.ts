@@ -13,13 +13,16 @@ import { selectionImportUrl } from './requests';
 export async function submitSelection(sel: Selection): Promise<{ saved: boolean; emailed: boolean }> {
   const result = { saved: false, emailed: false };
   if (cloudEnabled) {
-    const { error } = await supabase().from('template_selections').insert({
-      request_id: sel.requestId,
-      design_id: sel.designId,
-      client_name: sel.name,
-      client_email: sel.email,
-      client_phone: sel.phone,
-      notes: sel.notes,
+    // Through a security-definer function, not a direct insert: the table no
+    // longer accepts writes from the public key, so a selection can only be
+    // filed against a request the administrator really sent.
+    const { error } = await supabase().rpc('template_selection_submit', {
+      p_request_id: sel.requestId,
+      p_design_id: sel.designId,
+      p_name: sel.name,
+      p_email: sel.email,
+      p_phone: sel.phone,
+      p_notes: sel.notes,
     });
     result.saved = !error;
   }
