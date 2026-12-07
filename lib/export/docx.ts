@@ -1,8 +1,8 @@
-import { AlignmentType, BorderStyle, Document, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TabStopType, TextRun, WidthType } from 'docx';
+import { AlignmentType, BorderStyle, Document, ExternalHyperlink, HeadingLevel, Packer, Paragraph, Table, TableCell, TableRow, TabStopType, TextRun, WidthType } from 'docx';
 import type { CvData, LetterData } from '../types';
 import { fullName, sectionTitle, visibleSections } from '../cv-model';
 import { designById, themeFor } from '../designs';
-import { displayUrl, filled, formatRange, formatYm } from '../utils';
+import { displayUrl, filled, formatRange, formatYm, toHref } from '../utils';
 
 /**
  * Editable Word exports. Deliberately single-column with real Word headings
@@ -32,6 +32,17 @@ export async function cvToDocx(cv: CvData): Promise<Blob> {
         children: [new TextRun({ text: text.toUpperCase(), bold: true, color: accent, size: 22, font })],
       }),
     );
+  /**
+   * A real Word hyperlink. Word shows these blue and underlined and they are
+   * clickable in Word, in Google Docs and in a PDF printed from either — which
+   * a plain run of text is not, however much it looks like a URL.
+   */
+  const link = (url: string, label?: string, size = 21) =>
+    new ExternalHyperlink({
+      link: toHref(url),
+      children: [new TextRun({ text: label ?? displayUrl(url), font, size, color: '0563C1', underline: {} })],
+    });
+
   const para = (text: string, opts: { italics?: boolean; color?: string; after?: number } = {}) =>
     children.push(new Paragraph({ spacing: { after: opts.after ?? 60 }, children: [new TextRun({ text, italics: opts.italics, color: opts.color, font, size: 21 })] }));
   const bullet = (text: string) => children.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 30 }, children: [new TextRun({ text, font, size: 21 })] }));
@@ -52,8 +63,21 @@ export async function cvToDocx(cv: CvData): Promise<Blob> {
 
   children.push(new Paragraph({ heading: HeadingLevel.TITLE, spacing: { after: 40 }, children: [new TextRun({ text: fullName(p) || 'Your Name', bold: true, size: 44, font, color: '0F172A' })] }));
   if (filled(p.headline)) children.push(new Paragraph({ spacing: { after: 60 }, children: [new TextRun({ text: p.headline, bold: true, color: accent, size: 24, font })] }));
-  const contact = [p.email, p.phone, [p.city, p.country].filter(filled).join(', '), p.linkedin && displayUrl(p.linkedin), p.github && displayUrl(p.github), p.website && displayUrl(p.website)].filter(filled);
-  if (contact.length) para(contact.join('  |  '), { color: '334155', after: 40 });
+  const location = [p.city, p.country].filter(filled).join(', ');
+  const contactParts: (TextRun | ExternalHyperlink)[] = [];
+  const plain = (text: string) => new TextRun({ text, font, size: 21, color: '334155' });
+  if (filled(p.email)) contactParts.push(new ExternalHyperlink({ link: `mailto:${p.email}`, children: [new TextRun({ text: p.email, font, size: 21, color: '0563C1', underline: {} })] }));
+  if (filled(p.phone)) contactParts.push(new ExternalHyperlink({ link: `tel:${p.phone.replace(/[^\d+]/g, '')}`, children: [new TextRun({ text: p.phone, font, size: 21, color: '0563C1', underline: {} })] }));
+  if (location) contactParts.push(plain(location));
+  for (const url of [p.linkedin, p.github, p.website]) if (filled(url)) contactParts.push(link(url));
+  if (contactParts.length) {
+    children.push(
+      new Paragraph({
+        spacing: { after: 40 },
+        children: contactParts.flatMap((part, i) => (i === 0 ? [part] : [plain('  |  '), part])),
+      }),
+    );
+  }
   if (filled(p.workAuthorization)) para(`Work authorization: ${p.workAuthorization}`, { color: '334155' });
 
   for (const k of visibleSections(cv)) {
@@ -104,11 +128,23 @@ export async function cvToDocx(cv: CvData): Promise<Blob> {
         }
         break;
       case 'certifications':
-        cv.certifications.filter((c) => filled(c.name)).forEach((c) => bullet(`${c.name}${filled(c.issuer) ? ` — ${c.issuer}` : ''}${filled(c.date) ? ` (${formatYm(c.date, fmt)})` : ''}`));
+        for (const c of cv.certifications.filter((x) => filled(x.name))) {
+          const text = `${c.name}${filled(c.issuer) ? ` — ${c.issuer}` : ''}${filled(c.date) ? ` (${formatYm(c.date, fmt)})` : ''}`;
+          // The verification link was being dropped; it is the whole point of
+          // listing a certificate, so it goes in as a real link.
+          children.push(
+            new Paragraph({
+              bullet: { level: 0 },
+              spacing: { after: 30 },
+              children: [new TextRun({ text, font, size: 21 }), ...(filled(c.url) ? [new TextRun({ text: ' · ', font, size: 21 }), link(c.url)] : [])],
+            }),
+          );
+        }
         break;
       case 'projects':
         for (const pr of cv.projects.filter((x) => filled(x.name))) {
-          entry(pr.name, pr.role, formatRange(pr.startDate, pr.endDate, false, fmt), pr.url ? displayUrl(pr.url) : '');
+          entry(pr.name, pr.role, formatRange(pr.startDate, pr.endDate, false, fmt));
+          if (filled(pr.url)) children.push(new Paragraph({ spacing: { after: 40 }, children: [link(pr.url)] }));
           if (filled(pr.description)) para(pr.description);
           if (filled(pr.tech)) para(`Tools: ${pr.tech}`, { color: '475569' });
         }
@@ -120,7 +156,15 @@ export async function cvToDocx(cv: CvData): Promise<Blob> {
         }
         break;
       case 'publications':
-        cv.publications.filter((x) => filled(x.title)).forEach((pu) => para(`${pu.authors} (${formatYm(pu.date, 'YYYY')}). ${pu.title}. ${pu.publisher}${pu.url ? `. ${pu.url}` : ''}`.trim()));
+        for (const pu of cv.publications.filter((x) => filled(x.title))) {
+          const cite = `${pu.authors} (${formatYm(pu.date, 'YYYY')}). ${pu.title}. ${pu.publisher}`.trim();
+          children.push(
+            new Paragraph({
+              spacing: { after: 60 },
+              children: [new TextRun({ text: cite, font, size: 21 }), ...(filled(pu.url) ? [new TextRun({ text: '. ', font, size: 21 }), link(pu.url)] : [])],
+            }),
+          );
+        }
         break;
       case 'volunteering':
         for (const v of cv.volunteering.filter((x) => filled(x.role) || filled(x.organization))) {
@@ -167,13 +211,27 @@ export async function letterToDocx(l: LetterData): Promise<Blob> {
   const font = 'Calibri';
   const run = (text: string, o: { bold?: boolean; color?: string; size?: number } = {}) => new TextRun({ text, font, size: o.size ?? 22, bold: o.bold, color: o.color });
   const p = (text: string, after = 160, o: Parameters<typeof run>[1] = {}) => new Paragraph({ spacing: { after }, children: [run(text, o)] });
+  // The sender line gets the same treatment as the CV: a reader should be able
+  // to click the email address or the LinkedIn profile, not retype them.
+  const small = (text: string) => run(text, { color: '475569', size: 19 });
+  const senderLink = (url: string, label?: string, mail = false) =>
+    new ExternalHyperlink({
+      link: mail ? `mailto:${url}` : toHref(url),
+      children: [new TextRun({ text: label ?? displayUrl(url), font, size: 19, color: '0563C1', underline: {} })],
+    });
+  const senderParts: (TextRun | ExternalHyperlink)[] = [];
+  if (filled(l.sender.email)) senderParts.push(senderLink(l.sender.email, l.sender.email, true));
+  if (filled(l.sender.phone)) senderParts.push(new ExternalHyperlink({ link: `tel:${l.sender.phone.replace(/[^\d+]/g, '')}`, children: [new TextRun({ text: l.sender.phone, font, size: 19, color: '0563C1', underline: {} })] }));
+  if (filled(l.sender.city)) senderParts.push(small(l.sender.city));
+  if (filled(l.sender.linkedin)) senderParts.push(senderLink(l.sender.linkedin));
+
   const children: Paragraph[] = [
     new Paragraph({ spacing: { after: 40 }, children: [run(l.sender.name || 'Your Name', { bold: true, size: 36, color: '0F172A' })] }),
     ...(filled(l.sender.headline) ? [p(l.sender.headline, 40, { color: accent, bold: true })] : []),
     new Paragraph({
       spacing: { after: 300 },
       border: { bottom: { color: accent, space: 6, style: BorderStyle.SINGLE, size: 10 } },
-      children: [run([l.sender.email, l.sender.phone, l.sender.city, l.sender.linkedin && displayUrl(l.sender.linkedin)].filter(filled).join('  ·  '), { color: '475569', size: 19 })],
+      children: senderParts.flatMap((part, i) => (i === 0 ? [part] : [small('  ·  '), part])),
     }),
     p(l.date, 240),
     ...[l.recipient.name, l.recipient.title, l.recipient.organization, ...l.recipient.address.split('\n')].filter(filled).map((t) => p(t, 0)),
