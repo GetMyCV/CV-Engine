@@ -32,7 +32,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # pdf.js (used by the ATS checker and the PDF export check) calls
+          # Promise.withResolvers, which exists from Node 22. On Node 20 those
+          # tests fail with "Promise.withResolvers is not a function".
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
