@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { paginate } from '@/lib/paginate';
 import { PAGE } from '@/components/cv/CvRenderer';
@@ -33,11 +33,17 @@ export function usePrint() {
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState('');
 
+  // Resolved when the dialog closes, so a caller printing several documents
+  // can wait for one to be saved before opening the next.
+  const finish = useRef<(() => void) | null>(null);
+
   const close = useCallback(() => {
     setJob(null);
     setStep('destination');
     setReport(null);
     setReadError('');
+    finish.current?.();
+    finish.current = null;
   }, []);
 
   useEffect(() => {
@@ -166,11 +172,16 @@ export function usePrint() {
       : null;
 
   return {
+    /** Resolves once the dialog is closed, so several prints can be queued. */
     print: (node: React.ReactNode, title: string, size: 'A4' | 'Letter') => {
       setReport(null);
       setReadError('');
       setStep('destination');
       setJob({ node, title, size });
+      return new Promise<void>((resolve) => {
+        finish.current?.();
+        finish.current = resolve;
+      });
     },
     portal: (
       <>
