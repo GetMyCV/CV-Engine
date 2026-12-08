@@ -311,6 +311,14 @@
 .cv-link {
   color: var(--accent);
 }
+/* A link found inside a sentence is underlined: in a block of prose the colour
+   alone does not say "this is clickable", on screen or on paper. */
+.cv-para .cv-link,
+.cv-bullets .cv-link {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
 .cv-refs {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -523,6 +531,14 @@
 .cv-side-dark .cv-side .cv-entry-org {
   color: rgba(255, 255, 255, 0.85);
 }
+/* The accent colour has no contrast on a dark sidebar, so links there stay
+   white and are marked by an underline instead. */
+.cv-side-dark .cv-side .cv-link {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
 .cv-side .cv-columns {
   columns: 1;
 }
@@ -677,6 +693,17 @@
 .letter *::before {
   box-sizing: border-box;
   margin: 0;
+}
+.letter a {
+  color: inherit;
+  text-decoration: none;
+}
+.letter-link {
+  color: var(--accent);
+}
+.letter-band .letter-link {
+  color: inherit;
+  text-decoration: underline;
 }
 .letter-head {
   padding: 48px 64px 22px;

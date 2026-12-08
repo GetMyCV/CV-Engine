@@ -1,14 +1,16 @@
+import { Fragment } from 'react';
 import type { CSSProperties } from 'react';
 import type { LetterData } from '@/lib/types';
 import { designById, fontById, themeFor } from '@/lib/designs';
 import { PAGE } from '@/components/cv/CvRenderer';
-import { cx, displayUrl, filled } from '@/lib/utils';
+import { cx, displayUrl, filled, toHref } from '@/lib/utils';
+import { linkifyParts } from '@/lib/linkify';
 
 /**
  * Renders a letter in the same visual language as the matching CV design
  * (header style, colours, fonts), so a CV and its cover letter look like a set.
  */
-export default function LetterRenderer({ letter }: { letter: LetterData }) {
+export default function LetterRenderer({ letter, links = true }: { letter: LetterData; /** Render addresses as anchors (off inside clickable previews). */ links?: boolean }) {
   const design = designById(letter.design.designId);
   const f = design.family;
   const theme = themeFor(design, letter.design.accent);
@@ -16,7 +18,14 @@ export default function LetterRenderer({ letter }: { letter: LetterData }) {
   const page = PAGE[letter.design.pageSize] ?? PAGE.A4;
   const variant = f.header === 'band' || f.layout === 'banner' || f.layout === 'banner-sidebar' ? 'band' : f.layout === 'sidebar-left' || f.layout === 'sidebar-right' ? 'side' : f.header === 'center' || f.header === 'photo-center' ? 'center' : 'left';
   const s = letter.sender;
-  const contact = [s.email, s.phone, s.city, s.linkedin && displayUrl(s.linkedin)].filter(filled);
+  // The sender line is how the reader replies, so each part that can be acted
+  // on is a real link: clickable on screen and in the exported PDF.
+  const contact: { label: string; href?: string }[] = [
+    filled(s.email) ? { label: s.email, href: `mailto:${s.email}` } : null,
+    filled(s.phone) ? { label: s.phone, href: `tel:${s.phone.replace(/[^\d+]/g, '')}` } : null,
+    filled(s.city) ? { label: s.city } : null,
+    filled(s.linkedin) ? { label: displayUrl(s.linkedin), href: toHref(s.linkedin) } : null,
+  ].filter((x): x is { label: string; href?: string } => x !== null);
 
   const style = {
     '--accent': theme.accent,
@@ -37,7 +46,22 @@ export default function LetterRenderer({ letter }: { letter: LetterData }) {
       <header className="letter-head">
         <h1 className="letter-name">{s.name || 'Your Name'}</h1>
         {filled(s.headline) && <p className="letter-headline">{s.headline}</p>}
-        {contact.length > 0 && <p className="letter-contact">{contact.join('  ·  ')}</p>}
+        {contact.length > 0 && (
+          <p className="letter-contact">
+            {contact.map((c, i) => (
+              <Fragment key={c.label}>
+                {i > 0 && '  ·  '}
+                {links && c.href ? (
+                  <a href={c.href} {...linkAttrs(c.href)}>
+                    {c.label}
+                  </a>
+                ) : (
+                  c.label
+                )}
+              </Fragment>
+            ))}
+          </p>
+        )}
       </header>
       <div className="letter-body">
         <p className="letter-date">{letter.date}</p>
@@ -71,7 +95,9 @@ export default function LetterRenderer({ letter }: { letter: LetterData }) {
                       .split('\n')
                       .filter(filled)
                       .map((li, j) => (
-                        <li key={j}>{li.replace(/^(•|-)\s*/, '')}</li>
+                        <li key={j}>
+                          <Text links={links} text={li.replace(/^(•|-)\s*/, '')} />
+                        </li>
                       ))}
                   </ul>
                 ) : (
@@ -79,7 +105,7 @@ export default function LetterRenderer({ letter }: { letter: LetterData }) {
                     {para.split('\n').map((line, j) => (
                       <span key={j}>
                         {j > 0 && <br />}
-                        {line}
+                        <Text links={links} text={line} />
                       </span>
                     ))}
                   </p>
@@ -91,5 +117,33 @@ export default function LetterRenderer({ letter }: { letter: LetterData }) {
         <p className="letter-signature">{letter.signature}</p>
       </div>
     </article>
+  );
+}
+
+/**
+ * Anchor attributes for a link in a letter. A website opens in a new tab so
+ * reading or editing the letter is never interrupted; mailto: and tel: go to
+ * the mail or phone app, where a new tab would only leave a blank window.
+ */
+const linkAttrs = (href: string) =>
+  /^https?:/i.test(href) ? { target: '_blank' as const, rel: 'noopener noreferrer' } : {};
+
+/** Letter text with any address the writer typed turned into a real anchor. */
+function Text({ links, text }: { links: boolean; text: string }) {
+  if (!links || !text) return <>{text}</>;
+  const parts = linkifyParts(text);
+  if (!parts.some((part) => part.href)) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.href ? (
+          <a key={i} className="letter-link" href={part.href} {...linkAttrs(part.href)}>
+            {part.text}
+          </a>
+        ) : (
+          <Fragment key={i}>{part.text}</Fragment>
+        ),
+      )}
+    </>
   );
 }
