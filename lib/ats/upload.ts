@@ -78,10 +78,12 @@ export async function readCvFile(file: File): Promise<UploadedCv> {
 
   // PDF
   const pdfjs = await import('pdfjs-dist');
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+  // Left alone when something has already pointed pdf.js at a worker (tests).
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
   const lines: string[] = [];
   let images = 0;
+  const links = new Set<string>();
   for (let p = 1; p <= pdf.numPages; p++) {
     const page = await pdf.getPage(p);
     const content = await page.getTextContent();
@@ -107,7 +109,18 @@ export async function readCvFile(file: File): Promise<UploadedCv> {
     lines.push('');
     const ops = await page.getOperatorList();
     images += ops.fnArray.filter((fn) => fn === pdfjs.OPS.paintImageXObject || fn === pdfjs.OPS.paintInlineImageXObject).length;
+    for (const a of await page.getAnnotations()) {
+      const url = (a as { subtype?: string; url?: string }).url;
+      if ((a as { subtype?: string }).subtype === 'Link' && url) links.add(url);
+    }
   }
+  const meta = await pdf.getMetadata().catch(() => null);
+  const producer = String((meta?.info as { Producer?: string } | undefined)?.Producer ?? '').trim();
+  // A CV printed through a system PDF driver instead of the browser's "Save as
+  // PDF" arrives as a drawing of a CV: no text to extract and no links. Saying
+  // which tool made it turns a baffling result into a one-step fix.
+  const byDriver = /microsoft.*print to pdf|pdfcreator|cutepdf|bullzip|dopdf|win2pdf|pdf24/i.test(producer);
+  const driverNote = byDriver ? ` It was produced by ${producer}, which prints through the printer pipeline — export it again from the browser's "Save as PDF" destination instead.` : '';
   const text = lines.join('\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   const chars = text.replace(/\s/g, '').length;
   const pages = pdf.numPages;
@@ -120,9 +133,18 @@ export async function readCvFile(file: File): Promise<UploadedCv> {
     pages,
     fileChecks: [
       check('file-type', 'ATS-readable file type', 'pass', 'PDF with a text layer is accepted by modern ATS.', 3),
-      check('text-layer', 'Real, selectable text (not a scanned image)', perPage > 300 ? 'pass' : perPage > 40 ? 'warn' : 'fail', perPage > 300 ? `${chars.toLocaleString()} characters extracted from ${pages} page(s).` : 'Little or no text could be extracted — this looks like a scanned or image-based PDF. An ATS will see a blank CV. Export it again from Word or CV Engine.', 10),
+      check('text-layer', 'Real, selectable text (not a scanned image)', perPage > 300 ? 'pass' : perPage > 40 ? 'warn' : 'fail', perPage > 300 ? `${chars.toLocaleString()} characters extracted from ${pages} page(s).` : `Little or no text could be extracted — every letter in this file is a picture, so an ATS sees a blank CV.${driverNote || ' It looks scanned or image-based; export it again from Word or CV Engine.'}`, 10),
       check('pages', 'Page count', pages <= 2 ? 'pass' : 'warn', `${pages} page(s). ${pages > 2 ? 'Most roles expect 1–2 pages (academic CVs excepted).' : ''}`.trim(), 3),
       check('images', 'Few images', images <= 1 ? 'pass' : 'warn', images <= 1 ? `${images} image(s).` : `${images} images — icons, charts and skill graphics are invisible to ATS. Make sure all information is also in text.`, 2),
+      check(
+        'pdf-links',
+        'Links are clickable',
+        links.size > 0 ? 'pass' : 'warn',
+        links.size > 0
+          ? `${links.size} clickable link(s): a recruiter can open your LinkedIn, GitHub or portfolio straight from the file.`
+          : `No clickable links in this PDF.${driverNote || ' If the CV shows a LinkedIn, GitHub or portfolio address, export it again with the browser\u2019s "Save as PDF" destination so each one becomes a real link.'}`,
+        2,
+      ),
       sizeCheck,
       nameCheck,
     ],
