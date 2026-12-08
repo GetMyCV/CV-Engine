@@ -123,6 +123,9 @@ const addLinkToProse = async () => {
 const exportPdf = async (file) => {
   await page.getByRole('button', { name: /^\s*Export\s*$/ }).click();
   await page.getByRole('button', { name: /Download PDF/ }).click();
+  // The export asks for the print destination first; the sheet is only
+  // rendered once that step is past.
+  await page.getByRole('button', { name: 'Open the print window' }).click({ force: true });
   await page.waitForFunction(() => document.querySelector('.print-only [data-cv-sheet] a') !== null, null, { timeout: 15_000 });
   await page.waitForTimeout(800);
   const anchors = await page.evaluate(() => Array.from(document.querySelectorAll('.print-only [data-cv-sheet] a')).map((a) => a.href));
