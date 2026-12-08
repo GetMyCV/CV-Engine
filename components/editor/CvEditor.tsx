@@ -77,7 +77,7 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
     });
 
   const exports = [
-    { label: 'Download PDF', hint: `Print-ready ${cv.design.pageSize}, selectable text, clickable links`, icon: 'print', run: () => { snapshot('Exported PDF'); print(<CvRenderer cv={cv} region={region} />, fileBase, cv.design.pageSize); } },
+    { label: 'Download PDF', hint: `${cv.design.pageSize}, selectable text, clickable links — pick "Save as PDF" as the destination`, icon: 'print', run: () => { snapshot('Exported PDF'); print(<CvRenderer cv={cv} region={region} />, fileBase, cv.design.pageSize); } },
     { label: 'Download Word (.docx)', hint: 'Editable, single-column ATS format', icon: 'file', run: async () => { const { cvToDocx } = await import('@/lib/export/docx'); downloadBlob(await cvToDocx(cv), `${fileBase}.docx`); } },
     { label: 'Download plain text (.txt)', hint: 'For online application forms', icon: 'file', run: () => downloadBlob(new Blob([cvToPlainText(cv)], { type: 'text/plain' }), `${fileBase}.txt`) },
     { label: 'Export CV as JSON', hint: 'Complete CV Engine file: content, design & settings. Re-import any time.', icon: 'download', run: () => downloadBlob(new Blob([JSON.stringify(toDocumentFile(doc), null, 2)], { type: 'application/json' }), `${fileBase}.cv-engine.json`) },

@@ -3,6 +3,7 @@ import type { CvData, LetterData } from '../types';
 import { fullName, sectionTitle, visibleSections } from '../cv-model';
 import { designById, themeFor } from '../designs';
 import { displayUrl, filled, formatRange, formatYm, toHref } from '../utils';
+import { linkifyParts } from '../linkify';
 
 /**
  * Editable Word exports. Deliberately single-column with real Word headings
@@ -43,9 +44,19 @@ export async function cvToDocx(cv: CvData): Promise<Blob> {
       children: [new TextRun({ text: label ?? displayUrl(url), font, size, color: '0563C1', underline: {} })],
     });
 
+  /**
+   * Free text the client typed, with any address in it turned into a real
+   * Word hyperlink. A URL written mid-sentence used to arrive as dead text.
+   */
+  const runs = (text: string, opts: { italics?: boolean; color?: string; size?: number } = {}) =>
+    linkifyParts(text).map((part) =>
+      part.href
+        ? new ExternalHyperlink({ link: part.href, children: [new TextRun({ text: part.text, font, size: opts.size ?? 21, color: '0563C1', underline: {} })] })
+        : new TextRun({ text: part.text, italics: opts.italics, color: opts.color, font, size: opts.size ?? 21 }),
+    );
   const para = (text: string, opts: { italics?: boolean; color?: string; after?: number } = {}) =>
-    children.push(new Paragraph({ spacing: { after: opts.after ?? 60 }, children: [new TextRun({ text, italics: opts.italics, color: opts.color, font, size: 21 })] }));
-  const bullet = (text: string) => children.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 30 }, children: [new TextRun({ text, font, size: 21 })] }));
+    children.push(new Paragraph({ spacing: { after: opts.after ?? 60 }, children: runs(text, opts) }));
+  const bullet = (text: string) => children.push(new Paragraph({ bullet: { level: 0 }, spacing: { after: 30 }, children: runs(text) }));
   const entry = (title: string, org: string, dates: string, meta?: string) => {
     children.push(
       new Paragraph({
@@ -182,7 +193,23 @@ export async function cvToDocx(cv: CvData): Promise<Blob> {
         para(cv.interests.filter(filled).join(' · '));
         break;
       case 'references':
-        cv.references.filter((r) => filled(r.name)).forEach((r) => para(`${r.name}, ${[r.position, r.company].filter(filled).join(', ')} — ${[r.email, r.phone].filter(filled).join(' · ')}`));
+        for (const r of cv.references.filter((x) => filled(x.name))) {
+          // A referee's email address and phone number are links, so a recruiter
+          // can reach them from the document without retyping anything.
+          const contact: (TextRun | ExternalHyperlink)[] = [];
+          if (filled(r.email)) contact.push(new ExternalHyperlink({ link: `mailto:${r.email}`, children: [new TextRun({ text: r.email, font, size: 21, color: '0563C1', underline: {} })] }));
+          if (filled(r.phone)) contact.push(new ExternalHyperlink({ link: `tel:${r.phone.replace(/[^\d+]/g, '')}`, children: [new TextRun({ text: r.phone, font, size: 21, color: '0563C1', underline: {} })] }));
+          children.push(
+            new Paragraph({
+              spacing: { after: 60 },
+              children: [
+                new TextRun({ text: `${r.name}, ${[r.position, r.company].filter(filled).join(', ')}`, font, size: 21 }),
+                ...(contact.length ? [new TextRun({ text: ' — ', font, size: 21 })] : []),
+                ...contact.flatMap((part, i) => (i === 0 ? [part] : [new TextRun({ text: ' · ', font, size: 21 }), part])),
+              ],
+            }),
+          );
+        }
         if (cv.referencesOnRequest && !cv.references.some((r) => filled(r.name))) para('References available upon request.');
         break;
       default: {
@@ -210,7 +237,14 @@ export async function letterToDocx(l: LetterData): Promise<Blob> {
   const accent = themeFor(design, l.design.accent).accent.replace('#', '').toUpperCase();
   const font = 'Calibri';
   const run = (text: string, o: { bold?: boolean; color?: string; size?: number } = {}) => new TextRun({ text, font, size: o.size ?? 22, bold: o.bold, color: o.color });
-  const p = (text: string, after = 160, o: Parameters<typeof run>[1] = {}) => new Paragraph({ spacing: { after }, children: [run(text, o)] });
+  /** Letter text, with any address the writer typed turned into a real link. */
+  const runs = (text: string, o: { bold?: boolean; color?: string; size?: number } = {}) =>
+    linkifyParts(text).map((part) =>
+      part.href
+        ? new ExternalHyperlink({ link: part.href, children: [new TextRun({ text: part.text, font, size: o.size ?? 22, color: '0563C1', underline: {} })] })
+        : run(part.text, o),
+    );
+  const p = (text: string, after = 160, o: Parameters<typeof run>[1] = {}) => new Paragraph({ spacing: { after }, children: runs(text, o) });
   // The sender line gets the same treatment as the CV: a reader should be able
   // to click the email address or the LinkedIn profile, not retype them.
   const small = (text: string) => run(text, { color: '475569', size: 19 });
@@ -240,7 +274,7 @@ export async function letterToDocx(l: LetterData): Promise<Blob> {
     ...(filled(l.salutation) ? [p(l.salutation)] : []),
     ...l.blocks.flatMap((b) => [
       ...(l.showHeadings && filled(b.heading) ? [p(b.heading.toUpperCase(), 60, { bold: true, color: accent })] : []),
-      ...b.body.split('\n').filter(filled).map((line) => (/^(•|-)\s/.test(line) ? new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: [run(line.replace(/^(•|-)\s*/, ''))] }) : p(line))),
+      ...b.body.split('\n').filter(filled).map((line) => (/^(•|-)\s/.test(line) ? new Paragraph({ bullet: { level: 0 }, spacing: { after: 40 }, children: runs(line.replace(/^(•|-)\s*/, '')) }) : p(line))),
     ]),
     ...(filled(l.closing) ? [p(l.closing, 400)] : []),
     p(l.signature, 0, { bold: true }),

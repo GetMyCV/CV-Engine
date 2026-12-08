@@ -56,6 +56,63 @@ test('every URL on a Word CV is a real, clickable hyperlink', async () => {
   assert.ok(targets.includes('https://learn.microsoft.com/verify/abc'), 'certificate verification link');
 });
 
+test('an address typed into ordinary text is a hyperlink too', async () => {
+  // People write their portfolio into the summary and a repository into a
+  // bullet far more often than they fill in the dedicated link fields.
+  const cv = sample();
+  cv.summary = 'Case studies at ayesha-portfolio.netlify.app and code at github.com/ayesha/cv.';
+  cv.experience = [
+    {
+      id: 'x1',
+      title: 'Data Analyst',
+      employer: 'Lumen',
+      employmentType: '',
+      city: '',
+      country: '',
+      startDate: '2022-01',
+      endDate: '',
+      current: true,
+      description: 'Write-up: https://lumen.example.com/report',
+      bullets: ['Shipped the dashboard at dashboards.example.com/sales', 'Reached out on nimal@example.com'],
+    },
+  ];
+  cv.references = [{ id: 'r1', name: 'Nimal Perera', position: 'Head of Data', company: 'Lumen', email: 'nimal@lumen.example.com', phone: '+94 71 222 3333', relationship: '' }];
+
+  const targets = await externalTargets(await cvToDocx(cv));
+  for (const expected of [
+    'https://ayesha-portfolio.netlify.app',
+    'https://github.com/ayesha/cv',
+    'https://lumen.example.com/report',
+    'https://dashboards.example.com/sales',
+    'mailto:nimal@example.com',
+    'mailto:nimal@lumen.example.com',
+    'tel:+94712223333',
+  ]) {
+    assert.ok(targets.includes(expected), `expected ${expected} among ${JSON.stringify(targets)}`);
+  }
+});
+
+test('a letter links an address written in the body', async () => {
+  const letter = {
+    templateId: 'classic',
+    sender: { name: 'Ayesha Fernando', headline: '', email: '', phone: '', city: '', linkedin: '' },
+    recipient: { name: '', title: '', organization: '', address: '' },
+    date: '1 January 2026',
+    subject: '',
+    salutation: 'Dear Sir or Madam,',
+    blocks: [{ id: 'b1', heading: '', body: 'My work is at ayesha-portfolio.netlify.app.\n- Repository: github.com/ayesha/cv' }],
+    showHeadings: false,
+    closing: '',
+    signature: 'Ayesha Fernando',
+    wordTarget: 0,
+    design: { designId: 'classic', accent: '', font: '', pageSize: 'A4' as const, fontScale: 1 },
+  } as unknown as LetterData;
+
+  const targets = await externalTargets(await letterToDocx(letter));
+  assert.ok(targets.includes('https://ayesha-portfolio.netlify.app'), 'a paragraph');
+  assert.ok(targets.includes('https://github.com/ayesha/cv'), 'a bullet');
+});
+
 test('a CV with no links produces a Word file with none', async () => {
   const cv = emptyCv('international');
   cv.personal = { ...cv.personal, firstName: 'Nimal' };

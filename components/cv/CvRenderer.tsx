@@ -1,8 +1,10 @@
+import { Fragment } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { CvData, CvLanguage, SectionKey, SkillItem } from '@/lib/types';
 import { designById, fontById, themeFor, type Design, type SkillStyle } from '@/lib/designs';
 import { fullName, sectionTitle, visibleSections, REGION_RULES } from '@/lib/cv-model';
 import { displayUrl, filled, formatRange, formatYm, toHref, cx } from '@/lib/utils';
+import { linkifyParts } from '@/lib/linkify';
 import type { Region } from '@/lib/types';
 
 export const PAGE = {
@@ -277,6 +279,32 @@ function Heading({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * A referee's email address and phone number. A recruiter checking references
+ * should be able to click them straight out of the PDF.
+ */
+function RefContact({ ctx, email, phone }: { ctx: Ctx; email: string; phone: string }) {
+  const items: { label: string; href: string }[] = [];
+  if (filled(email)) items.push({ label: email, href: `mailto:${email}` });
+  if (filled(phone)) items.push({ label: phone, href: `tel:${phone.replace(/[^\d+]/g, '')}` });
+  return (
+    <>
+      {items.map((i, n) => (
+        <Fragment key={i.href}>
+          {n > 0 && ' · '}
+          {ctx.links ? (
+            <a href={i.href} {...linkAttrs(i.href)}>
+              {i.label}
+            </a>
+          ) : (
+            i.label
+          )}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 function Link({ ctx, url }: { ctx: Ctx; url: string }) {
   if (!filled(url)) return null;
   const href = toHref(url);
@@ -329,19 +357,47 @@ function Entry({
   );
 }
 
-const Bullets = ({ items }: { items: string[] }) => {
+/**
+ * A stretch of text the client typed, with any address in it turned into a
+ * real anchor. Anything typed mid-sentence — a portfolio URL in the summary, a
+ * repository in an achievement bullet, an email in a reference — is a link the
+ * reader should be able to click, on screen and in the exported PDF alike.
+ * Off inside clickable thumbnails, where the whole tile is the control.
+ */
+function Text({ ctx, text }: { ctx: Ctx; text: string }) {
+  if (!ctx.links || !text) return <>{text}</>;
+  const parts = linkifyParts(text);
+  if (!parts.some((part) => part.href)) return <>{text}</>;
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.href ? (
+          <a key={i} className="cv-link" href={part.href} {...linkAttrs(part.href)}>
+            {part.text}
+          </a>
+        ) : (
+          <Fragment key={i}>{part.text}</Fragment>
+        ),
+      )}
+    </>
+  );
+}
+
+const Bullets = ({ items, ctx }: { items: string[]; ctx: Ctx }) => {
   const list = items.filter(filled);
   if (!list.length) return null;
   return (
     <ul className="cv-bullets">
       {list.map((b, i) => (
-        <li key={i}>{b}</li>
+        <li key={i}>
+          <Text ctx={ctx} text={b} />
+        </li>
       ))}
     </ul>
   );
 };
 
-const Para = ({ text }: { text: string }) =>
+const Para = ({ text, ctx }: { text: string; ctx: Ctx }) =>
   filled(text) ? (
     <>
       {text
@@ -349,7 +405,7 @@ const Para = ({ text }: { text: string }) =>
         .filter(filled)
         .map((t, i) => (
           <p key={i} className="cv-para">
-            {t}
+            <Text ctx={ctx} text={t} />
           </p>
         ))}
     </>
@@ -362,7 +418,7 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
   const body = (() => {
     switch (k) {
       case 'summary':
-        return <Para text={cv.summary} />;
+        return <Para ctx={ctx} text={cv.summary} />;
       case 'experience':
         return cv.experience
           .filter((x) => filled(x.title) || filled(x.employer))
@@ -375,8 +431,8 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
               dates={formatRange(x.startDate, x.endDate, x.current, fmt)}
               meta={[ [x.city, x.country].filter(filled).join(', '), x.employmentType ].filter(filled).join(' · ')}
             >
-              <Para text={x.description} />
-              <Bullets items={x.bullets} />
+              <Para ctx={ctx} text={x.description} />
+              <Bullets ctx={ctx} items={x.bullets} />
             </Entry>
           ));
       case 'education':
@@ -397,7 +453,7 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
                 .filter(filled)
                 .join(' · ')}
             >
-              <Bullets items={e.bullets} />
+              <Bullets ctx={ctx} items={e.bullets} />
             </Entry>
           ));
       case 'skills':
@@ -430,10 +486,10 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
                   <Link ctx={ctx} url={p.url} />
                 </p>
               )}
-              <Para text={p.description} />
+              <Para ctx={ctx} text={p.description} />
               {filled(p.tech) && (
                 <p className="cv-para cv-muted">
-                  <b>Tools:</b> {p.tech}
+                  <b>Tools:</b> <Text ctx={ctx} text={p.tech} />
                 </p>
               )}
             </Entry>
@@ -443,7 +499,7 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
           .filter((a) => filled(a.title))
           .map((a) => (
             <Entry key={a.id} ctx={ctx} title={a.title} org={a.issuer} dates={formatYm(a.date, fmt)}>
-              <Para text={a.description} />
+              <Para ctx={ctx} text={a.description} />
             </Entry>
           ));
       case 'publications':
@@ -467,7 +523,7 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
           .filter((v) => filled(v.role) || filled(v.organization))
           .map((v) => (
             <Entry key={v.id} ctx={ctx} title={v.role} org={v.organization} meta={v.city} dates={formatRange(v.startDate, v.endDate, v.current, fmt)}>
-              <Para text={v.description} />
+              <Para ctx={ctx} text={v.description} />
             </Entry>
           ));
       case 'courses':
@@ -499,7 +555,11 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
           </ul>
         );
       case 'interests':
-        return <p className="cv-para">{cv.interests.filter(filled).join(' · ')}</p>;
+        return (
+          <p className="cv-para">
+            <Text ctx={ctx} text={cv.interests.filter(filled).join(' · ')} />
+          </p>
+        );
       case 'references':
         return (
           <>
@@ -511,7 +571,9 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
                     <b>{r.name}</b>
                     <div>{[r.position, r.company].filter(filled).join(', ')}</div>
                     {filled(r.relationship) && <div className="cv-muted">{r.relationship}</div>}
-                    <div className="cv-muted">{[r.email, r.phone].filter(filled).join(' · ')}</div>
+                    <div className="cv-muted">
+                      <RefContact ctx={ctx} email={r.email} phone={r.phone} />
+                    </div>
                   </div>
                 ))}
             </div>
@@ -525,7 +587,7 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
           .filter((e) => filled(e.title) || filled(e.description))
           .map((e) => (
             <Entry key={e.id} ctx={ctx} title={e.title} org={e.subtitle} dates={e.date}>
-              <Para text={e.description} />
+              <Para ctx={ctx} text={e.description} />
             </Entry>
           ));
       }

@@ -98,7 +98,7 @@ export default function LetterEditor({ repo, docId }: { repo: Repo; docId: strin
   const locale = region === 'us' ? 'en-US' : region === 'canada' ? 'en-CA' : 'en-GB';
 
   const exports = [
-    { label: 'Download PDF', hint: `${l.design.pageSize}, matches your CV design`, icon: 'print', run: () => print(<LetterRenderer letter={l} />, fileBase, l.design.pageSize) },
+    { label: 'Download PDF', hint: `${l.design.pageSize}, matches your CV design — pick "Save as PDF" as the destination`, icon: 'print', run: () => print(<LetterRenderer letter={l} />, fileBase, l.design.pageSize) },
     { label: 'Download Word (.docx)', hint: 'Editable letter', icon: 'file', run: async () => { const { letterToDocx } = await import('@/lib/export/docx'); downloadBlob(await letterToDocx(l), `${fileBase}.docx`); } },
     { label: 'Download plain text (.txt)', hint: 'For email bodies and web forms', icon: 'file', run: () => downloadBlob(new Blob([letterPlainText(l)], { type: 'text/plain' }), `${fileBase}.txt`) },
     { label: 'Export as JSON', hint: 'Complete CV Engine file — re-import into any project', icon: 'download', run: () => downloadBlob(new Blob([JSON.stringify(toDocumentFile(doc), null, 2)], { type: 'application/json' }), `${fileBase}.cv-engine.json`) },
