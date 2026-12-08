@@ -103,6 +103,19 @@ type Ctx = { cv: CvData; design: Design; links: boolean; showPersonal: boolean; 
 
 /* ------------------------------------------------------------------ header */
 
+/**
+ * Anchor attributes for a link on a CV.
+ *
+ * A website opens in a new tab so that clicking a link while editing — or
+ * while reading the CV on screen — never navigates the page away. mailto: and
+ * tel: are handed to the mail or phone app instead, and asking for a new tab
+ * there just leaves an empty window behind, so they are left alone.
+ * rel="noopener noreferrer" keeps the opened page from reaching back through
+ * window.opener and from being told where it was opened from.
+ */
+const linkAttrs = (href: string) =>
+  /^https?:/i.test(href) ? { target: '_blank' as const, rel: 'noopener noreferrer' } : {};
+
 function contactItems(ctx: Ctx) {
   const p = ctx.cv.personal;
   const location = [p.city, p.country].filter(filled).join(', ');
@@ -152,7 +165,13 @@ function ContactLine({ ctx, vertical = false }: { ctx: Ctx; vertical?: boolean }
       {items.map((i) => (
         <li key={i.kind}>
           {icons && <Icon kind={i.kind} />}
-          {ctx.links && i.href ? <a href={i.href}>{i.label}</a> : <span>{i.label}</span>}
+          {ctx.links && i.href ? (
+            <a href={i.href} {...linkAttrs(i.href)}>
+              {i.label}
+            </a>
+          ) : (
+            <span>{i.label}</span>
+          )}
         </li>
       ))}
     </ul>
@@ -260,8 +279,9 @@ function Heading({ children }: { children: ReactNode }) {
 
 function Link({ ctx, url }: { ctx: Ctx; url: string }) {
   if (!filled(url)) return null;
+  const href = toHref(url);
   return ctx.links ? (
-    <a className="cv-link" href={toHref(url)}>
+    <a className="cv-link" href={href} {...linkAttrs(href)}>
       {displayUrl(url)}
     </a>
   ) : (

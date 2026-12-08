@@ -165,7 +165,9 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
           </div>
           <div className="mx-auto max-w-[860px]">
             <ScaledSheet width={page.width} pageHeight={page.height} onPages={onPages}>
-              <CvRenderer cv={cv} region={region} links={false} />
+              {/* Links are live here: they open in a new tab, so clicking one
+                  never navigates away from the editor. */}
+              <CvRenderer cv={cv} region={region} />
             </ScaledSheet>
           </div>
         </div>
