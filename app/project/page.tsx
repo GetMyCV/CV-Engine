@@ -30,6 +30,11 @@ import type { TemplateRequest } from '@/lib/requests';
 import type { Intake } from '@/lib/questionnaire';
 import { clone, cx, debounce, downloadBlob, nowIso, slug, uid } from '@/lib/utils';
 import { isDocumentFile, toDocumentFile } from '@/lib/export/document';
+import BundleDialog from '@/components/project/BundleDialog';
+import CvRenderer, { PAGE } from '@/components/cv/CvRenderer';
+import LetterRenderer from '@/components/letters/LetterRenderer';
+import { usePrint } from '@/components/PrintPortal';
+import { baseName, whoFor } from '@/lib/export/bundle';
 
 export default function ProjectPage() {
   return (
@@ -57,6 +62,8 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [intakes, setIntakes] = useState<Intake[]>([]);
   const [adding, setAdding] = useState<DocKind | null>(params.get('new') ? 'cv' : null);
   const [editing, setEditing] = useState(false);
+  const [bundling, setBundling] = useState(false);
+  const { print, portal } = usePrint();
 
   // "new=1" opens the New CV dialog once; drop it so Back/refresh don't reopen it.
   useEffect(() => {
@@ -137,6 +144,26 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   };
 
   const exportJson = (d: DocumentRecord) => downloadBlob(new Blob([JSON.stringify(toDocumentFile(d), null, 2)], { type: 'application/json' }), `${slug(d.title)}.cv-engine.json`);
+
+  /**
+   * Prints the chosen documents as PDFs, one after another: a PDF is made by
+   * the browser's print window, so each needs its own trip through it. The
+   * window's suggested filename is the document title, which is set to the
+   * name the ZIP would have given the file.
+   */
+  const printDocuments = async (chosen: DocumentRecord[]) => {
+    setBundling(false);
+    for (const d of chosen) {
+      const name = baseName(whoFor(d, project), d.title);
+      if (d.kind === 'cv') {
+        const cv = normalizeCv(d.data as Partial<CvData>);
+        await print(<CvRenderer cv={cv} region={project.region} />, name, cv.design.pageSize ?? 'A4');
+      } else if (d.kind !== 'linkedin') {
+        const letter = d.data as LetterData;
+        await print(<LetterRenderer letter={letter} />, name, letter.design?.pageSize ?? 'A4');
+      }
+    }
+  };
   /** The whole project — details and every document — as one file. */
   const exportWholeProject = async () => {
     try {
@@ -191,6 +218,9 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
               <option key={s.id} value={s.id}>{s.label}</option>
             ))}
           </select>
+          <button className="btn-secondary" onClick={() => setBundling(true)} disabled={docs.length === 0} title="Download the documents in this project as one ZIP, choosing which formats you need">
+            <Icon name="download" /> Download documents
+          </button>
           <button className="btn-secondary" onClick={exportWholeProject} title="Download this project and all its documents as one .json file you can import again">
             <Icon name="download" /> Export project
           </button>
@@ -339,6 +369,18 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
       </Modal>
 
       <NewDocumentModal kind={adding} onClose={() => setAdding(null)} project={project} user={user} repo={repo} projectDocs={docs} allDocs={allDocs} />
+
+      {bundling && (
+        <BundleDialog
+          open
+          onClose={() => setBundling(false)}
+          project={project}
+          documents={docs}
+          onPrint={printDocuments}
+          onDone={(message, tone) => toast(message, tone)}
+        />
+      )}
+      {portal}
     </div>
   );
 }
