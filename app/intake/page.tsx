@@ -1,5 +1,6 @@
 'use client';
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import AppShell from '@/components/AppShell';
 import { RequireAuth } from '@/components/AuthProvider';
@@ -41,6 +42,7 @@ import {
   type Attachable,
 } from '@/lib/client-journey';
 import PickProjectDialog from '@/components/project/PickProjectDialog';
+import { focusRing, useFocusRow } from '@/components/useFocusRow';
 import type { Project } from '@/lib/types';
 
 /**
@@ -225,6 +227,9 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
     router.push(docHref(doc));
   };
 
+  // A project links straight to its client's questionnaire: /intake/?open=<id>.
+  const focused = useFocusRow(list !== null, () => setFilter('all'));
+
   const shown = useMemo(() => (list ?? []).filter((i) => filter === 'all' || i.status === filter), [list, filter]);
   const counts = useMemo(() => {
     const c: Partial<Record<IntakeStatus, number>> = {};
@@ -339,6 +344,7 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
               onPair={() => setPairing(i)}
               project={projects.find((p) => p.id === i.projectId) ?? null}
               onPickProject={() => setPicking(i)}
+              focused={focused === i.id}
               onLeaveProject={() => takeOutOfProject(i)}
               onUnpair={() => unpair(i)}
             />
@@ -439,6 +445,7 @@ function IntakeCard({
   project,
   onPickProject,
   onLeaveProject,
+  focused,
 }: {
   intake: Intake;
   onView: () => void;
@@ -459,6 +466,8 @@ function IntakeCard({
   project: Project | null;
   onPickProject: () => void;
   onLeaveProject: () => Promise<void>;
+  /** True when a project sent the admin straight to this row. */
+  focused: boolean;
 }) {
   const longUrl = intakeLinkUrl(intake, PRIMARY_ADMIN, intake.clientPhone);
   const url = intake.code ? shortUrl(intake.code) : longUrl;
@@ -468,7 +477,7 @@ function IntakeCard({
   const text = `Hi ${first}, please fill in your CV questionnaire here — you can save it and come back any time: ${url}`;
   const phone = intake.clientPhone.replace(/\D/g, '');
   return (
-    <div className="card p-4">
+    <div id={`row-${intake.id}`} className={cx('card p-4', focusRing(focused))}>
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="font-semibold">{intake.clientName || 'Unnamed client'}</h3>
         <span className={cx('chip', st.className)}>{st.label}</span>
@@ -496,7 +505,9 @@ function IntakeCard({
       <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
         {project ? (
           <>
-            <span className="chip bg-slate-100 text-slate-600">In {project.name}</span>
+            <Link className="chip bg-slate-100 text-slate-600 hover:bg-slate-200" href={`/project?id=${project.id}`}>
+              In {project.name}
+            </Link>
             <button className="underline hover:text-ink" onClick={onPickProject}>
               Move
             </button>
