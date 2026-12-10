@@ -12,6 +12,12 @@ import {
   unlinkRequest,
   unlinkedIntakes,
   unlinkedRequests,
+  pairIntakeWithRequest,
+  pairableIntakes,
+  pairableRequests,
+  pairingProblem,
+  rankForClient,
+  unpairIntake,
 } from '../lib/client-journey';
 import type { Repo } from '../lib/store';
 import type { Intake } from '../lib/questionnaire';
@@ -223,4 +229,143 @@ test('linking changes nothing but the one reference', async () => {
 
   const after = saved.requests[0]!;
   assert.deepEqual({ ...after, projectId: null }, request, 'status, message and the rest are untouched');
+});
+
+/* ---------------------------------------------------------------- pairing */
+
+/**
+ * A template link and a questionnaire link sent separately to one client used
+ * to stay strangers: intake.requestId is set only when the questionnaire is
+ * raised from the request. These cover joining them after the fact.
+ */
+
+test('two unattached records can be joined', () => {
+  assert.equal(pairingProblem(newIntake({ id: 'i1' }), newRequest({ id: 'r1' })), null);
+});
+
+test('what cannot be joined says why', () => {
+  const already = newIntake({ id: 'i1', requestId: 'r-other' });
+  assert.match(pairingProblem(already, newRequest({ id: 'r1' }))!, /already linked to another/);
+
+  const self = newIntake({ id: 'i1', requestId: 'r1' });
+  assert.match(pairingProblem(self, newRequest({ id: 'r1' }))!, /already linked/);
+
+  // One questionnaire per request.
+  const taken = newIntake({ id: 'i2', requestId: 'r1', clientName: 'Nimal Perera' });
+  assert.match(pairingProblem(newIntake({ id: 'i1' }), newRequest({ id: 'r1' }), [taken])!, /already has a questionnaire \(Nimal Perera\)/);
+
+  // Two different projects would have to lose one.
+  const mine = newIntake({ id: 'i1', projectId: 'p1' });
+  assert.match(pairingProblem(mine, newRequest({ id: 'r1', projectId: 'p2' }))!, /two different projects/);
+  // The same project on both sides is no obstacle.
+  assert.equal(pairingProblem(mine, newRequest({ id: 'r1', projectId: 'p1' })), null);
+});
+
+test('only joinable records are offered, both ways', () => {
+  const intake = newIntake({ id: 'i1' });
+  const free = newRequest({ id: 'r1' });
+  const taken = newRequest({ id: 'r2' });
+  const other = newIntake({ id: 'i2', requestId: 'r2' });
+  assert.deepEqual(pairableRequests(intake, [free, taken], [intake, other]).map((r) => r.id), ['r1']);
+  assert.deepEqual(pairableIntakes(free, [intake, other]).map((i) => i.id), ['i1']);
+});
+
+test('the same email or phone is offered before a name, and a name before the rest', () => {
+  const who = { name: 'Ayesha Fernando', email: 'ayesha@example.com', phone: '077 123 4567' };
+  const items = [
+    newRequest({ id: 'stranger', clientName: 'Someone Else', createdAt: '2026-01-01T00:00:00.000Z' }),
+    newRequest({ id: 'byName', clientName: 'Ayesha Fernando', createdAt: '2026-01-01T00:00:00.000Z' }),
+    newRequest({ id: 'byPhone', clientName: '', clientPhone: '+94771234567', createdAt: '2026-01-01T00:00:00.000Z' }),
+  ];
+  // The phone matches even though it is written differently.
+  assert.deepEqual(rankForClient(who, items).map((r) => r.id), ['byPhone', 'byName', 'stranger']);
+});
+
+test('joining them sets the reference and fills each side blanks', async () => {
+  const { repo, saved } = fakeRepo();
+  // The questionnaire knows the email; the request knows the phone and project.
+  const intake = newIntake({ id: 'i1', clientName: 'Ayesha Fernando', clientEmail: 'ayesha@example.com', clientPhone: '' });
+  const request = newRequest({ id: 'r1', clientName: '', clientEmail: '', clientPhone: '0771234567', projectId: 'p1' });
+
+  await pairIntakeWithRequest(repo, intake, request);
+
+  const savedIntake = saved.intakes[0]!;
+  const savedRequest = saved.requests[0]!;
+  assert.equal(savedIntake.requestId, 'r1');
+  assert.equal(savedIntake.projectId, 'p1', 'the project is lent to the side without one');
+  assert.equal(savedIntake.clientPhone, '0771234567', 'the blank phone is filled from the request');
+  assert.equal(savedRequest.clientEmail, 'ayesha@example.com', 'and the blank email from the questionnaire');
+  assert.equal(savedRequest.clientName, 'Ayesha Fernando');
+  assert.equal(savedRequest.projectId, 'p1');
+});
+
+test('a value already there is never overwritten', async () => {
+  const { repo, saved } = fakeRepo();
+  // The client typed their own address on the questionnaire; the admin typed a
+  // different one when sending the template link. The client's wins.
+  const intake = newIntake({ id: 'i1', clientEmail: 'real@example.com' });
+  const request = newRequest({ id: 'r1', clientEmail: 'typo@example.com' });
+
+  await pairIntakeWithRequest(repo, intake, request);
+
+  assert.equal(saved.intakes[0]!.clientEmail, 'real@example.com');
+  assert.equal(saved.requests[0]!.clientEmail, 'typo@example.com', 'each side keeps what it had');
+});
+
+test('joining refuses rather than making a mess', async () => {
+  const { repo, saved } = fakeRepo();
+  const intake = newIntake({ id: 'i1', projectId: 'p1' });
+  const request = newRequest({ id: 'r1', projectId: 'p2' });
+  await assert.rejects(() => pairIntakeWithRequest(repo, intake, request), /two different projects/);
+  assert.equal(saved.intakes.length + saved.requests.length, 0, 'nothing was written');
+});
+
+test('the project sees both once they are joined', () => {
+  const p = project();
+  // The request reached the project; the questionnaire only knows the request.
+  const request = newRequest({ id: 'r1', projectId: 'p1' });
+  const intake = newIntake({ id: 'i1', requestId: 'r1', projectId: null });
+  const j = findJourney(p, [request], [intake]);
+  assert.equal(j.request?.id, 'r1');
+  assert.equal(j.intake?.id, 'i1');
+});
+
+test('separating them keeps what each side learned', async () => {
+  const { repo, saved } = fakeRepo();
+  const intake = newIntake({ id: 'i1', requestId: 'r1', projectId: 'p1', clientPhone: '0771234567' });
+
+  await unpairIntake(repo, intake);
+
+  const after = saved.intakes[0]!;
+  assert.equal(after.requestId, null);
+  assert.equal(after.projectId, 'p1', 'the project link is its own thing');
+  assert.equal(after.clientPhone, '0771234567', 'and the details stay');
+  assert.equal(saved.requests.length, 0, 'the request is untouched');
+});
+
+test('once joined, the request follows its questionnaire onto the project', async () => {
+  const { repo, saved } = fakeRepo();
+  const intake = newIntake({ id: 'i1', requestId: 'r1' });
+  const joined = newRequest({ id: 'r1' });
+  const stranger = newRequest({ id: 'r2' });
+
+  await linkIntake(repo, intake, project(), [joined, stranger]);
+  assert.deepEqual(saved.intakes.map((i) => [i.id, i.projectId]), [['i1', 'p1']]);
+  assert.deepEqual(saved.requests.map((r) => [r.id, r.projectId]), [['r1', 'p1']], 'only the one it is joined to');
+
+  await unlinkIntake(repo, { ...intake, projectId: 'p1' }, [{ ...joined, projectId: 'p1' }]);
+  assert.equal(saved.intakes[1]!.projectId, null);
+  assert.equal(saved.requests[1]!.projectId, null, 'and it comes back off together');
+});
+
+test('a request already on another project is left where it is', async () => {
+  const { repo, saved } = fakeRepo();
+  const intake = newIntake({ id: 'i1', requestId: 'r1', projectId: 'p1' });
+  const elsewhere = newRequest({ id: 'r1', projectId: 'p9' });
+
+  await linkIntake(repo, newIntake({ id: 'i1', requestId: 'r1' }), project(), [elsewhere]);
+  assert.equal(saved.requests.length, 0, 'linking never moves it');
+
+  await unlinkIntake(repo, intake, [elsewhere]);
+  assert.equal(saved.requests.length, 0, 'and unlinking never moves it');
 });

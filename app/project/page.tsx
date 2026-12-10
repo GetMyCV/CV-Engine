@@ -173,7 +173,7 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
     if (!project) return;
     try {
       if (choice.kind === 'request') await linkRequest(repo, choice.value, project, intakes);
-      else await linkIntake(repo, choice.value, project);
+      else await linkIntake(repo, choice.value, project, requests);
       setLinking(null);
       toast(choice.kind === 'request' ? 'Template request linked to this project' : 'Questionnaire linked to this project', 'success');
       await load();
@@ -185,7 +185,7 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const unlink = async (kind: LinkKind) => {
     try {
       if (kind === 'templates' && journey.request) await unlinkRequest(repo, journey.request, intakes);
-      else if (kind === 'questionnaire' && journey.intake) await unlinkIntake(repo, journey.intake);
+      else if (kind === 'questionnaire' && journey.intake) await unlinkIntake(repo, journey.intake, requests);
       toast('Unlinked from this project', 'success');
       await load();
     } catch (e) {

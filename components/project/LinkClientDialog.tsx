@@ -22,13 +22,21 @@ export default function LinkClientDialog({
   kind,
   requests,
   intakes,
+  title,
+  intro,
+  empty,
   onClose,
   onLink,
 }: {
   kind: LinkKind;
-  /** Already filtered to the unattached ones and ranked for this project. */
+  /** Already filtered to the eligible ones and ranked for the caller. */
   requests: TemplateRequest[];
   intakes: Intake[];
+  /** Overrides for the other use of this picker: joining a questionnaire and
+      a template request that were sent separately. */
+  title?: string;
+  intro?: (count: number, noun: string) => string;
+  empty?: (noun: string) => string;
   onClose: () => void;
   onLink: (choice: { kind: 'request'; value: TemplateRequest } | { kind: 'intake'; value: Intake }) => Promise<void>;
 }) {
@@ -59,7 +67,7 @@ export default function LinkClientDialog({
     <Modal
       open
       onClose={onClose}
-      title={`Link an existing ${noun}`}
+      title={title ?? `Link an existing ${noun}`}
       wide
       footer={
         <button className="btn-secondary" onClick={onClose}>
@@ -69,15 +77,18 @@ export default function LinkClientDialog({
     >
       {total === 0 ? (
         <p className="text-sm text-ink-mute">
-          Every {noun} is already attached to a project. One that arrives later, or that you raise from the{' '}
-          {kind === 'templates' ? 'Client requests' : 'Questionnaires'} page without a project, will appear here.
+          {empty
+            ? empty(noun)
+            : `Every ${noun} is already attached to a project. One that arrives later, or that you raise from the ${
+                kind === 'templates' ? 'Client requests' : 'Questionnaires'
+              } page without a project, will appear here.`}
         </p>
       ) : (
         <div className="space-y-3">
           <p className="text-sm text-ink-mute">
-            {total === 1 ? `This is the one ${noun}` : `These are the ${total} ${noun}s`} attached to no project, the
-            likeliest client first. Linking one only points it at this project — nothing is copied, and you can unlink
-            it again.
+            {intro
+              ? intro(total, noun)
+              : `${total === 1 ? `This is the one ${noun}` : `These are the ${total} ${noun}s`} attached to no project, the likeliest client first. Linking one only points it at this project — nothing is copied, and you can unlink it again.`}
           </p>
 
           {total > 4 && (

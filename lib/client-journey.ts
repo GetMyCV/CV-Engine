@@ -171,14 +171,129 @@ export async function unlinkRequest(repo: Repo, request: TemplateRequest, intake
   if (intake) await repo.saveIntake({ ...intake, projectId: null });
 }
 
-/** Attaches a questionnaire to a project on its own. */
-export async function linkIntake(repo: Repo, intake: Intake, project: Project): Promise<void> {
+/**
+ * Attaches a questionnaire to a project. A template request joined to it and
+ * still unattached comes with it, the mirror of `linkRequest`: once the two
+ * are paired they are one client's work whichever end the admin links.
+ */
+export async function linkIntake(repo: Repo, intake: Intake, project: Project, requests: TemplateRequest[] = []): Promise<void> {
   await repo.saveIntake({ ...intake, projectId: project.id });
+  const request = requests.find((r) => r.id === intake.requestId && !r.projectId);
+  if (request) await repo.saveRequest({ ...request, projectId: project.id });
 }
 
-/** Detaches a questionnaire, leaving its request where it is. */
-export async function unlinkIntake(repo: Repo, intake: Intake): Promise<void> {
+/**
+ * Detaches a questionnaire. A request that was attached along with it is
+ * detached too; one linked on its own is left where it is, because the admin
+ * put it there deliberately.
+ */
+export async function unlinkIntake(repo: Repo, intake: Intake, requests: TemplateRequest[] = []): Promise<void> {
+  const projectId = intake.projectId;
   await repo.saveIntake({ ...intake, projectId: null });
+  const request = requests.find((r) => r.id === intake.requestId && r.projectId === projectId);
+  if (request) await repo.saveRequest({ ...request, projectId: null });
+}
+
+/* --------------------------------------------------------------- pairing */
+
+/**
+ * Joining a questionnaire and a template request that were sent separately.
+ *
+ * `intake.requestId` is the only thing that ties the two together, and it is
+ * set only when the questionnaire is raised from the request. Send the two
+ * links independently — the template from the requests inbox, the
+ * questionnaire from its own — and they stay strangers for the whole job, even
+ * though one client is answering both.
+ *
+ * Pairing sets that one reference, then fills in what each side is missing:
+ * the project, if only one of them has one, and any contact detail the other
+ * already knows. Nothing is overwritten, so pairing can never lose an answer
+ * the client gave.
+ */
+
+/** Digits only, so 077 123 4567 and +94771234567 count as the same number. */
+const digits = (phone: string) => phone.replace(/\D/g, '').replace(/^0+/, '').slice(-9);
+
+/** Why these two cannot be joined, or null when they can. */
+export function pairingProblem(intake: Intake, request: TemplateRequest, intakes: Intake[] = []): string | null {
+  if (intake.requestId === request.id) return 'These are already linked.';
+  if (intake.requestId) return 'This questionnaire is already linked to another template request.';
+  const taken = intakes.find((i) => i.id !== intake.id && i.requestId === request.id);
+  if (taken) return `That request already has a questionnaire${taken.clientName ? ` (${taken.clientName})` : ''}.`;
+  if (intake.projectId && request.projectId && intake.projectId !== request.projectId) {
+    return 'They belong to two different projects. Unlink one from its project first.';
+  }
+  return null;
+}
+
+/** Template requests this questionnaire could be joined to. */
+export const pairableRequests = (intake: Intake, requests: TemplateRequest[], intakes: Intake[] = []) =>
+  requests.filter((r) => !pairingProblem(intake, r, intakes));
+
+/** Questionnaires this template request could be joined to. */
+export const pairableIntakes = (request: TemplateRequest, intakes: Intake[] = []) =>
+  intakes.filter((i) => !pairingProblem(i, request, intakes));
+
+/**
+ * Candidates with the likeliest first: the same email or phone number is near
+ * proof, the same name is a good guess, and otherwise the newest comes first.
+ */
+export function rankForClient<T extends { clientName: string; clientEmail: string; clientPhone: string; createdAt: string }>(
+  who: ClientDetails,
+  items: T[],
+): T[] {
+  const email = who.email.trim().toLowerCase();
+  const phone = digits(who.phone);
+  const name = who.name.trim().toLowerCase();
+  const score = (item: T) => {
+    if (email && item.clientEmail.trim().toLowerCase() === email) return 3;
+    if (phone && digits(item.clientPhone) === phone) return 3;
+    const other = item.clientName.trim().toLowerCase();
+    if (!name || !other) return 0;
+    if (other === name) return 2;
+    return other.includes(name) || name.includes(other) ? 1 : 0;
+  };
+  return [...items].sort((a, b) => score(b) - score(a) || b.createdAt.localeCompare(a.createdAt));
+}
+
+/** Fills a blank from the other side; a value already there always wins. */
+const fill = (mine: string, theirs: string) => (mine.trim() ? mine : theirs);
+
+/**
+ * Joins the two. The questionnaire gains the reference; whichever side has a
+ * project lends it to the other, and each fills the contact details the other
+ * is missing. Throws when they cannot be joined, so a stale list cannot make
+ * a silent mess.
+ */
+export async function pairIntakeWithRequest(repo: Repo, intake: Intake, request: TemplateRequest, intakes: Intake[] = []): Promise<void> {
+  const problem = pairingProblem(intake, request, intakes);
+  if (problem) throw new Error(problem);
+
+  const projectId = intake.projectId ?? request.projectId ?? null;
+  await repo.saveIntake({
+    ...intake,
+    requestId: request.id,
+    projectId,
+    clientName: fill(intake.clientName, request.clientName || request.selection?.name || ''),
+    clientEmail: fill(intake.clientEmail, request.clientEmail || request.selection?.email || ''),
+    clientPhone: fill(intake.clientPhone, request.clientPhone || request.selection?.phone || ''),
+  });
+  await repo.saveRequest({
+    ...request,
+    projectId,
+    clientName: fill(request.clientName, intake.clientName),
+    clientEmail: fill(request.clientEmail, intake.clientEmail),
+    clientPhone: fill(request.clientPhone, intake.clientPhone),
+  });
+}
+
+/**
+ * Separates them again. Only the reference is dropped: the project and the
+ * contact details each side now holds are real, and keeping them costs
+ * nothing, while clearing them would throw away what the client told us.
+ */
+export async function unpairIntake(repo: Repo, intake: Intake): Promise<void> {
+  await repo.saveIntake({ ...intake, requestId: null });
 }
 
 /* -------------------------------------------------------------- creating */
