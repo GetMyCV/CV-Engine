@@ -30,6 +30,9 @@ import type { AuthUser, Repo } from '@/lib/store';
 import { cloudEnabled } from '@/lib/store';
 import { saveShortLink, shortUrl } from '@/lib/short-links';
 import { cx } from '@/lib/utils';
+import type { TemplateRequest } from '@/lib/requests';
+import { pairIntakeWithRequest, pairableRequests, rankForClient, unpairIntake } from '@/lib/client-journey';
+import LinkClientDialog from '@/components/project/LinkClientDialog';
 
 /**
  * The administrator's questionnaire inbox.
@@ -65,13 +68,43 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [code, setCode] = useState('');
   const [filter, setFilter] = useState<IntakeStatus | 'all'>('all');
   const [liveAt, setLiveAt] = useState<string | null>(null);
+  /** Every template request, so a questionnaire can be joined to one. */
+  const [requests, setRequests] = useState<TemplateRequest[]>([]);
+  const [pairing, setPairing] = useState<Intake | null>(null);
 
   const load = useCallback(async () => {
-    const rows = await repo.listIntakes();
+    const [rows, reqs] = await Promise.all([repo.listIntakes(), repo.listRequests().catch(() => [] as TemplateRequest[])]);
     setList(rows);
+    setRequests(reqs);
     setLiveAt(new Date().toISOString());
     return rows;
   }, [repo]);
+
+  /**
+   * Joining a questionnaire to the template request sent to the same client.
+   * The two only know each other when the questionnaire was raised from the
+   * request; sent separately, this is what puts them together.
+   */
+  const pairWith = async (intake: Intake, request: TemplateRequest) => {
+    try {
+      await pairIntakeWithRequest(repo, intake, request, list ?? []);
+      setPairing(null);
+      toast('Linked to the template request', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not link them', 'error');
+    }
+  };
+
+  const unpair = async (intake: Intake) => {
+    try {
+      await unpairIntake(repo, intake);
+      toast('Separated from the template request', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not separate them', 'error');
+    }
+  };
 
   useEffect(() => {
     load().catch((e) => toast(e instanceof Error ? e.message : 'Could not load questionnaires', 'error'));
@@ -263,9 +296,33 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
               onCopied={() => toast('Questionnaire link copied', 'success')}
               onStatus={(status) => save({ ...i, status })}
               onShorten={() => save(i)}
+              request={requests.find((r) => r.id === i.requestId) ?? null}
+              pairable={pairableRequests(i, requests, list ?? []).length}
+              onPair={() => setPairing(i)}
+              onUnpair={() => unpair(i)}
             />
           ))}
         </div>
+      )}
+
+      {pairing && (
+        <LinkClientDialog
+          kind="templates"
+          requests={rankForClient(
+            { name: pairing.clientName, email: pairing.clientEmail, phone: pairing.clientPhone },
+            pairableRequests(pairing, requests, list ?? []),
+          )}
+          intakes={[]}
+          title="Link the template request"
+          intro={(count, noun) =>
+            `${count === 1 ? `This is the one ${noun}` : `These are the ${count} ${noun}s`} that could belong to this client, the likeliest first. Linking fills in whatever either side is missing — contact details, and the project if one of them has one.`
+          }
+          empty={(noun) => `There is no ${noun} left to link: every one is already joined to a questionnaire.`}
+          onClose={() => setPairing(null)}
+          onLink={async (choice) => {
+            if (choice.kind === 'request') await pairWith(pairing, choice.value);
+          }}
+        />
       )}
 
       {editing && (
@@ -319,6 +376,10 @@ function IntakeCard({
   onCopied,
   onStatus,
   onShorten,
+  request,
+  pairable,
+  onPair,
+  onUnpair,
 }: {
   intake: Intake;
   onView: () => void;
@@ -329,6 +390,12 @@ function IntakeCard({
   onCopied: () => void;
   onStatus: (s: IntakeStatus) => void;
   onShorten: () => void;
+  /** The template request this questionnaire is joined to, if any. */
+  request: TemplateRequest | null;
+  /** How many requests it could be joined to, so the offer only shows when there are some. */
+  pairable: number;
+  onPair: () => void;
+  onUnpair: () => Promise<void>;
 }) {
   const longUrl = intakeLinkUrl(intake, PRIMARY_ADMIN, intake.clientPhone);
   const url = intake.code ? shortUrl(intake.code) : longUrl;
@@ -361,6 +428,28 @@ function IntakeCard({
       <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${intake.clientName} progress`}>
         <div className={cx('h-full rounded-full transition-all', intake.status === 'submitted' || intake.status === 'used' ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${Math.max(p.percent, 2)}%` }} />
       </div>
+
+      {/* The other half of this client's journey, and the way to join it. */}
+      {request ? (
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+          <span className="chip bg-brand-50 text-brand-700">Template request</span>
+          <span>
+            {request.selection ? `${request.clientName || request.selection.name} chose a template` : `Sent to ${request.clientName || 'the client'} · no choice yet`}
+          </span>
+          <button className="text-ink-mute underline hover:text-ink" onClick={onUnpair}>
+            Separate
+          </button>
+        </p>
+      ) : (
+        pairable > 0 && (
+          <p className="mt-2 text-xs text-ink-mute">
+            <button className="font-medium text-brand-600 underline hover:text-brand-700" onClick={onPair}>
+              Link the template request ({pairable})
+            </button>{' '}
+            sent to this client separately.
+          </p>
+        )
+      )}
 
       <div className="mt-3 flex flex-wrap gap-2">
         {p.answered > 0 && (

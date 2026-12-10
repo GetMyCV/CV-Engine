@@ -24,10 +24,12 @@ import {
   type Selection,
   type TemplateRequest,
 } from '@/lib/requests';
-import { intakeLinkPath, newIntake } from '@/lib/questionnaire';
+import { intakeLinkPath, newIntake, overallProgress, type Intake } from '@/lib/questionnaire';
 import { saveShortLink, shortUrl } from '@/lib/short-links';
 import { cloudEnabled } from '@/lib/store';
 import { cx } from '@/lib/utils';
+import { pairIntakeWithRequest, pairableIntakes, rankForClient, unpairIntake } from '@/lib/client-journey';
+import LinkClientDialog from '@/components/project/LinkClientDialog';
 
 export default function RequestsPage() {
   return (
@@ -54,6 +56,9 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [importing, setImporting] = useState(false);
   const [code, setCode] = useState('');
   const [filter, setFilter] = useState<RequestStatus | 'all'>('all');
+  /** Every questionnaire, so a request can be joined to the one sent separately. */
+  const [intakes, setIntakes] = useState<Intake[]>([]);
+  const [pairing, setPairing] = useState<TemplateRequest | null>(null);
   const sampleWithName = useCallback((name: string) => {
     const cv = sampleCv();
     const [first, ...rest] = (name || 'Client Name').split(' ');
@@ -92,6 +97,7 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
       list = await repo.listRequests();
     }
     if (changed) toast('New template choices received', 'success');
+    setIntakes(await repo.listIntakes().catch(() => [] as Intake[]));
     setRequests(list);
   }, [repo, applySelection, toast]);
 
@@ -126,6 +132,32 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
     }
     await repo.saveRequest(next);
     await load();
+  };
+
+  /**
+   * Joining this template request to the questionnaire sent to the same
+   * client. Links sent separately know nothing of each other; this is what
+   * makes them one journey.
+   */
+  const pairWith = async (request: TemplateRequest, intake: Intake) => {
+    try {
+      await pairIntakeWithRequest(repo, intake, request, intakes);
+      setPairing(null);
+      toast('Linked to the questionnaire', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not link them', 'error');
+    }
+  };
+
+  const unpair = async (intake: Intake) => {
+    try {
+      await unpairIntake(repo, intake);
+      toast('Separated from the questionnaire', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not separate them', 'error');
+    }
   };
 
   const startCv = async (r: TemplateRequest) => {
@@ -231,9 +263,36 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
               onOpenProject={() => router.push(`/project?id=${r.projectId}`)}
               onQuestionnaire={() => sendQuestionnaire(r)}
               onCopied={() => toast('Link copied', 'success')}
+              intake={intakes.find((i) => i.requestId === r.id) ?? null}
+              pairable={pairableIntakes(r, intakes).length}
+              onPair={() => setPairing(r)}
+              onUnpair={async () => {
+                const joined = intakes.find((i) => i.requestId === r.id);
+                if (joined) await unpair(joined);
+              }}
             />
           ))}
         </div>
+      )}
+
+      {pairing && (
+        <LinkClientDialog
+          kind="questionnaire"
+          requests={[]}
+          intakes={rankForClient(
+            { name: pairing.clientName, email: pairing.clientEmail, phone: pairing.clientPhone },
+            pairableIntakes(pairing, intakes),
+          )}
+          title="Link the questionnaire"
+          intro={(count, noun) =>
+            `${count === 1 ? `This is the one ${noun}` : `These are the ${count} ${noun}s`} that could belong to this client, the likeliest first. Linking fills in whatever either side is missing — contact details, and the project if one of them has one.`
+          }
+          empty={(noun) => `There is no ${noun} left to link: every one is already joined to a template request.`}
+          onClose={() => setPairing(null)}
+          onLink={async (choice) => {
+            if (choice.kind === 'intake') await pairWith(pairing, choice.value);
+          }}
+        />
       )}
 
       {editing && (
@@ -280,6 +339,13 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
   );
 }
 
+/** One short line about how far a joined questionnaire has got. */
+function questionnaireLine(intake: Intake) {
+  const p = overallProgress(intake.answers);
+  if (intake.submittedAt) return `Submitted ${new Date(intake.submittedAt).toLocaleDateString()} · ${p.answered} answered`;
+  return p.answered > 0 ? `${p.answered} answered · ${p.percent}% complete` : 'Sent · nothing answered yet';
+}
+
 function RequestCard({
   r,
   cv,
@@ -290,6 +356,10 @@ function RequestCard({
   onOpenProject,
   onQuestionnaire,
   onCopied,
+  intake,
+  pairable,
+  onPair,
+  onUnpair,
 }: {
   r: TemplateRequest;
   cv: ReturnType<typeof sampleCv>;
@@ -300,6 +370,12 @@ function RequestCard({
   onOpenProject: () => void;
   onQuestionnaire: () => void;
   onCopied: () => void;
+  /** The questionnaire this request is joined to, if any. */
+  intake: Intake | null;
+  /** How many questionnaires it could be joined to, so the offer only shows when there are some. */
+  pairable: number;
+  onPair: () => void;
+  onUnpair: () => Promise<void>;
 }) {
   const url = r.code ? shortUrl(r.code) : requestLinkUrl(r, PRIMARY_ADMIN);
   const st = STATUS_LABEL[r.status];
@@ -328,6 +404,26 @@ function RequestCard({
             {r.selection.notes && <div className="mt-1 whitespace-pre-line text-xs text-ink-soft">“{r.selection.notes}”</div>}
           </div>
         )}
+        {/* The other half of this client's journey, and the way to join it. */}
+        {intake ? (
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+            <span className="chip bg-brand-50 text-brand-700">Questionnaire</span>
+            <span>{questionnaireLine(intake)}</span>
+            <button className="text-ink-mute underline hover:text-ink" onClick={onUnpair}>
+              Separate
+            </button>
+          </p>
+        ) : (
+          pairable > 0 && (
+            <p className="mt-2 text-xs text-ink-mute">
+              <button className="font-medium text-brand-600 underline hover:text-brand-700" onClick={onPair}>
+                Link the questionnaire ({pairable})
+              </button>{' '}
+              sent to this client separately.
+            </p>
+          )
+        )}
+
         <div className="mt-3 flex flex-wrap gap-2">
           {r.projectId && !r.selection && (
             <button className="btn-secondary btn-sm" onClick={onOpenProject}>
