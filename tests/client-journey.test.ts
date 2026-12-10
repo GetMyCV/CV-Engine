@@ -5,7 +5,12 @@ import {
   clientNameFromProject,
   findJourney,
   inviteText,
+  attachToProject,
+  detachFromProject,
   linkIntake,
+  projectProblem,
+  projectsFor,
+  rankProjectsForClient,
   linkRequest,
   rankForProject,
   unlinkIntake,
@@ -368,4 +373,84 @@ test('a request already on another project is left where it is', async () => {
 
   await unlinkIntake(repo, intake, [elsewhere]);
   assert.equal(saved.requests.length, 0, 'and unlinking never moves it');
+});
+
+/* ----------------------------------------------- attaching from an inbox */
+
+const other = (init: Parameters<typeof newProject>[1] = {}) => newProject('owner-1', { id: 'p2', name: 'CV — Nimal Perera', ...init });
+
+test('a project that already has one of a kind cannot take another', () => {
+  const p = project();
+  const mine = newRequest({ id: 'r1' });
+  const sitting = newRequest({ id: 'r2', projectId: 'p1', clientName: 'Someone Else' });
+
+  assert.equal(projectProblem({ kind: 'request', value: mine }, p, [mine, sitting], []), 'This project already has a template request (Someone Else).');
+  assert.equal(projectProblem({ kind: 'request', value: mine }, p, [mine], []), null, 'and it is free when nothing sits there');
+
+  const intake = newIntake({ id: 'i1' });
+  const sittingIntake = newIntake({ id: 'i2', projectId: 'p1' });
+  assert.match(String(projectProblem({ kind: 'intake', value: intake }, p, [], [intake, sittingIntake])), /already has a questionnaire/);
+});
+
+test('where it already is says so rather than offering a pointless move', () => {
+  const p = project();
+  const mine = newRequest({ id: 'r1', projectId: 'p1' });
+  assert.equal(projectProblem({ kind: 'request', value: mine }, p, [mine], []), 'It is already in this project.');
+});
+
+test('what it would drag in has to fit too', () => {
+  const p = project();
+  const request = newRequest({ id: 'r1' });
+  // Joined to the request, and so moving with it.
+  const joined = newIntake({ id: 'i1', requestId: 'r1' });
+  const sitting = newIntake({ id: 'i2', projectId: 'p1', clientName: 'Someone Else' });
+
+  assert.match(
+    String(projectProblem({ kind: 'request', value: request }, p, [request], [joined, sitting])),
+    /already has a questionnaire \(Someone Else\), and this request brings its own/,
+  );
+  assert.equal(projectProblem({ kind: 'request', value: request }, p, [request], [joined]), null, 'but it fits when the project is empty');
+});
+
+test('only the projects that can take it are offered', () => {
+  const free = project();
+  const full = other();
+  const request = newRequest({ id: 'r1' });
+  const sitting = newRequest({ id: 'r2', projectId: 'p2' });
+  assert.deepEqual(projectsFor({ kind: 'request', value: request }, [free, full], [request, sitting], []).map((p) => p.id), ['p1']);
+});
+
+test('the project named after the client comes first, and archived ones last', () => {
+  const named = project(); // "CV — Ayesha Fernando (Data Analyst)"
+  const mentions = other({ id: 'p3', name: 'Untitled project', notes: 'Ayesha asked for a second version' });
+  const stale = other({ id: 'p4', name: 'CV — Someone Else', updatedAt: '2030-01-01T00:00:00.000Z' });
+  const archived = other({ id: 'p5', name: 'CV — Ayesha Fernando', status: 'archived' });
+
+  const order = rankProjectsForClient({ name: 'Ayesha Fernando', email: '', phone: '' }, [stale, archived, mentions, named]).map((p) => p.id);
+  assert.deepEqual(order, ['p1', 'p3', 'p4', 'p5']);
+});
+
+test('attaching from an inbox brings the joined half along', async () => {
+  const { repo, saved } = fakeRepo();
+  const request = newRequest({ id: 'r1' });
+  const joined = newIntake({ id: 'i1', requestId: 'r1' });
+
+  await attachToProject(repo, { kind: 'request', value: request }, project(), [request], [joined]);
+  assert.deepEqual(saved.requests.map((r) => [r.id, r.projectId]), [['r1', 'p1']]);
+  assert.deepEqual(saved.intakes.map((i) => [i.id, i.projectId]), [['i1', 'p1']]);
+
+  await detachFromProject(repo, { kind: 'request', value: { ...request, projectId: 'p1' } }, [], [{ ...joined, projectId: 'p1' }]);
+  assert.equal(saved.requests[1]!.projectId, null);
+  assert.equal(saved.intakes[1]!.projectId, null);
+});
+
+test('attaching refuses a project that filled up while the inbox sat open', async () => {
+  const { repo, saved } = fakeRepo();
+  const request = newRequest({ id: 'r1' });
+  const sitting = newRequest({ id: 'r2', projectId: 'p1' });
+  await assert.rejects(
+    () => attachToProject(repo, { kind: 'request', value: request }, project(), [request, sitting], []),
+    /already has a template request/,
+  );
+  assert.equal(saved.requests.length + saved.intakes.length, 0, 'nothing was written');
 });

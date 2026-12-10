@@ -30,6 +30,15 @@ import { cloudEnabled } from '@/lib/store';
 import { cx } from '@/lib/utils';
 import { pairIntakeWithRequest, pairableIntakes, rankForClient, unpairIntake } from '@/lib/client-journey';
 import LinkClientDialog from '@/components/project/LinkClientDialog';
+import {
+  attachToProject,
+  detachFromProject,
+  projectProblem,
+  rankProjectsForClient,
+  type Attachable,
+} from '@/lib/client-journey';
+import PickProjectDialog from '@/components/project/PickProjectDialog';
+import type { Project } from '@/lib/types';
 
 export default function RequestsPage() {
   return (
@@ -59,6 +68,9 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
   /** Every questionnaire, so a request can be joined to the one sent separately. */
   const [intakes, setIntakes] = useState<Intake[]>([]);
   const [pairing, setPairing] = useState<TemplateRequest | null>(null);
+  /** Every project, so a request can be put into one that already exists. */
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [picking, setPicking] = useState<TemplateRequest | null>(null);
   const sampleWithName = useCallback((name: string) => {
     const cv = sampleCv();
     const [first, ...rest] = (name || 'Client Name').split(' ');
@@ -98,6 +110,7 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
     }
     if (changed) toast('New template choices received', 'success');
     setIntakes(await repo.listIntakes().catch(() => [] as Intake[]));
+    setProjects(await repo.listProjects().catch(() => [] as Project[]));
     setRequests(list);
   }, [repo, applySelection, toast]);
 
@@ -157,6 +170,31 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
       await load();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not separate them', 'error');
+    }
+  };
+
+  /**
+   * Putting a request into a project that already exists, and taking it
+   * back out. A questionnaire joined to it comes along either way.
+   */
+  const addToProject = async (request: TemplateRequest, project: Project) => {
+    try {
+      await attachToProject(repo, { kind: 'request', value: request }, project, requests ?? [], intakes);
+      setPicking(null);
+      toast(`Added to ${project.name}`, 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not add it to that project', 'error');
+    }
+  };
+
+  const takeOutOfProject = async (request: TemplateRequest) => {
+    try {
+      await detachFromProject(repo, { kind: 'request', value: request }, requests ?? [], intakes);
+      toast('Taken out of the project', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not take it out', 'error');
     }
   };
 
@@ -266,6 +304,9 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
               intake={intakes.find((i) => i.requestId === r.id) ?? null}
               pairable={pairableIntakes(r, intakes).length}
               onPair={() => setPairing(r)}
+              project={projects.find((p) => p.id === r.projectId) ?? null}
+              onPickProject={() => setPicking(r)}
+              onLeaveProject={() => takeOutOfProject(r)}
               onUnpair={async () => {
                 const joined = intakes.find((i) => i.requestId === r.id);
                 if (joined) await unpair(joined);
@@ -273,6 +314,21 @@ function Requests({ user, repo }: { user: AuthUser; repo: Repo }) {
             />
           ))}
         </div>
+      )}
+
+      {picking && (
+        <PickProjectDialog
+          noun="template request"
+          clientName={picking.clientName || picking.selection?.name || ''}
+          currentId={picking.projectId}
+          projects={rankProjectsForClient(
+            { name: picking.clientName || picking.selection?.name || '', email: picking.clientEmail, phone: picking.clientPhone },
+            projects,
+          )}
+          problemOf={(p) => projectProblem({ kind: 'request', value: picking } as Attachable, p, requests ?? [], intakes)}
+          onClose={() => setPicking(null)}
+          onPick={(p) => addToProject(picking, p)}
+        />
       )}
 
       {pairing && (
@@ -360,6 +416,9 @@ function RequestCard({
   pairable,
   onPair,
   onUnpair,
+  project,
+  onPickProject,
+  onLeaveProject,
 }: {
   r: TemplateRequest;
   cv: ReturnType<typeof sampleCv>;
@@ -376,6 +435,10 @@ function RequestCard({
   pairable: number;
   onPair: () => void;
   onUnpair: () => Promise<void>;
+  /** The CV project this request is in, if any. */
+  project: Project | null;
+  onPickProject: () => void;
+  onLeaveProject: () => Promise<void>;
 }) {
   const url = r.code ? shortUrl(r.code) : requestLinkUrl(r, PRIMARY_ADMIN);
   const st = STATUS_LABEL[r.status];
@@ -404,6 +467,28 @@ function RequestCard({
             {r.selection.notes && <div className="mt-1 whitespace-pre-line text-xs text-ink-soft">“{r.selection.notes}”</div>}
           </div>
         )}
+        {/* Which CV project this request belongs to, and how to change it. */}
+        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
+          {project ? (
+            <>
+              <span className="chip bg-slate-100 text-slate-600">In {project.name}</span>
+              <button className="underline hover:text-ink" onClick={onPickProject}>
+                Move
+              </button>
+              <button className="underline hover:text-ink" onClick={onLeaveProject}>
+                Take out
+              </button>
+            </>
+          ) : (
+            <>
+              <button className="font-medium text-brand-600 underline hover:text-brand-700" onClick={onPickProject}>
+                Add to an existing project
+              </button>{' '}
+              if this client already has one.
+            </>
+          )}
+        </p>
+
         {/* The other half of this client's journey, and the way to join it. */}
         {intake ? (
           <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">

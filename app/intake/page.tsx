@@ -33,6 +33,15 @@ import { cx } from '@/lib/utils';
 import type { TemplateRequest } from '@/lib/requests';
 import { pairIntakeWithRequest, pairableRequests, rankForClient, unpairIntake } from '@/lib/client-journey';
 import LinkClientDialog from '@/components/project/LinkClientDialog';
+import {
+  attachToProject,
+  detachFromProject,
+  projectProblem,
+  rankProjectsForClient,
+  type Attachable,
+} from '@/lib/client-journey';
+import PickProjectDialog from '@/components/project/PickProjectDialog';
+import type { Project } from '@/lib/types';
 
 /**
  * The administrator's questionnaire inbox.
@@ -71,11 +80,15 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
   /** Every template request, so a questionnaire can be joined to one. */
   const [requests, setRequests] = useState<TemplateRequest[]>([]);
   const [pairing, setPairing] = useState<Intake | null>(null);
+  /** Every project, so a questionnaire can be put into one that already exists. */
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [picking, setPicking] = useState<Intake | null>(null);
 
   const load = useCallback(async () => {
     const [rows, reqs] = await Promise.all([repo.listIntakes(), repo.listRequests().catch(() => [] as TemplateRequest[])]);
     setList(rows);
     setRequests(reqs);
+    setProjects(await repo.listProjects().catch(() => [] as Project[]));
     setLiveAt(new Date().toISOString());
     return rows;
   }, [repo]);
@@ -93,6 +106,31 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
       await load();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not link them', 'error');
+    }
+  };
+
+  /**
+   * Putting a questionnaire into a project that already exists, and taking
+   * it back out. A template request joined to it comes along either way.
+   */
+  const addToProject = async (intake: Intake, project: Project) => {
+    try {
+      await attachToProject(repo, { kind: 'intake', value: intake }, project, requests, list ?? []);
+      setPicking(null);
+      toast(`Added to ${project.name}`, 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not add it to that project', 'error');
+    }
+  };
+
+  const takeOutOfProject = async (intake: Intake) => {
+    try {
+      await detachFromProject(repo, { kind: 'intake', value: intake }, requests, list ?? []);
+      toast('Taken out of the project', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not take it out', 'error');
     }
   };
 
@@ -299,10 +337,28 @@ function Intakes({ user, repo }: { user: AuthUser; repo: Repo }) {
               request={requests.find((r) => r.id === i.requestId) ?? null}
               pairable={pairableRequests(i, requests, list ?? []).length}
               onPair={() => setPairing(i)}
+              project={projects.find((p) => p.id === i.projectId) ?? null}
+              onPickProject={() => setPicking(i)}
+              onLeaveProject={() => takeOutOfProject(i)}
               onUnpair={() => unpair(i)}
             />
           ))}
         </div>
+      )}
+
+      {picking && (
+        <PickProjectDialog
+          noun="questionnaire"
+          clientName={picking.clientName}
+          currentId={picking.projectId}
+          projects={rankProjectsForClient(
+            { name: picking.clientName, email: picking.clientEmail, phone: picking.clientPhone },
+            projects,
+          )}
+          problemOf={(p) => projectProblem({ kind: 'intake', value: picking } as Attachable, p, requests, list ?? [])}
+          onClose={() => setPicking(null)}
+          onPick={(p) => addToProject(picking, p)}
+        />
       )}
 
       {pairing && (
@@ -380,6 +436,9 @@ function IntakeCard({
   pairable,
   onPair,
   onUnpair,
+  project,
+  onPickProject,
+  onLeaveProject,
 }: {
   intake: Intake;
   onView: () => void;
@@ -396,6 +455,10 @@ function IntakeCard({
   pairable: number;
   onPair: () => void;
   onUnpair: () => Promise<void>;
+  /** The CV project this questionnaire is in, if any. */
+  project: Project | null;
+  onPickProject: () => void;
+  onLeaveProject: () => Promise<void>;
 }) {
   const longUrl = intakeLinkUrl(intake, PRIMARY_ADMIN, intake.clientPhone);
   const url = intake.code ? shortUrl(intake.code) : longUrl;
@@ -428,6 +491,28 @@ function IntakeCard({
       <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={p.percent} aria-valuemin={0} aria-valuemax={100} aria-label={`${intake.clientName} progress`}>
         <div className={cx('h-full rounded-full transition-all', intake.status === 'submitted' || intake.status === 'used' ? 'bg-emerald-500' : 'bg-brand-500')} style={{ width: `${Math.max(p.percent, 2)}%` }} />
       </div>
+
+      {/* Which CV project this questionnaire belongs to, and how to change it. */}
+      <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-mute">
+        {project ? (
+          <>
+            <span className="chip bg-slate-100 text-slate-600">In {project.name}</span>
+            <button className="underline hover:text-ink" onClick={onPickProject}>
+              Move
+            </button>
+            <button className="underline hover:text-ink" onClick={onLeaveProject}>
+              Take out
+            </button>
+          </>
+        ) : (
+          <>
+            <button className="font-medium text-brand-600 underline hover:text-brand-700" onClick={onPickProject}>
+              Add to an existing project
+            </button>{' '}
+            if this client already has one.
+          </>
+        )}
+      </p>
 
       {/* The other half of this client's journey, and the way to join it. */}
       {request ? (

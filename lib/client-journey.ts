@@ -194,6 +194,92 @@ export async function unlinkIntake(repo: Repo, intake: Intake, requests: Templat
   if (request) await repo.saveRequest({ ...request, projectId: null });
 }
 
+/* ----------------------------------------------- attaching from an inbox */
+
+/**
+ * Putting a request or a questionnaire that arrived on its own into a CV
+ * project that already exists.
+ *
+ * The project page can already reach out and adopt one. This is the same move
+ * from the other end, where the admin actually notices it: a row sitting in an
+ * inbox with no project, next to the project it obviously belongs to.
+ *
+ * A project holds at most one of each, so the candidates are the projects not
+ * already holding one of that kind. The others are still listed, with the
+ * reason, because "it is already taken" is the answer the admin is looking
+ * for as often as not.
+ */
+
+/** Either half of a client journey, so one picker serves both inboxes. */
+export type Attachable = { kind: 'request'; value: TemplateRequest } | { kind: 'intake'; value: Intake };
+
+export const attachableId = (what: Attachable) => what.value.id;
+export const attachableProjectId = (what: Attachable) => what.value.projectId;
+
+/** Why this project cannot take it, or null when it can. */
+export function projectProblem(what: Attachable, project: Project, requests: TemplateRequest[] = [], intakes: Intake[] = []): string | null {
+  if (what.value.projectId === project.id) return 'It is already in this project.';
+
+  if (what.kind === 'request') {
+    const taken = requests.find((r) => r.id !== what.value.id && r.projectId === project.id);
+    if (taken) return `This project already has a template request${taken.clientName ? ` (${taken.clientName})` : ''}.`;
+    // A questionnaire joined to this request would be dragged along, so it
+    // must not collide either.
+    const mine = intakes.find((i) => i.requestId === what.value.id && !i.projectId);
+    const other = intakes.find((i) => i.id !== mine?.id && i.projectId === project.id);
+    if (mine && other) return `This project already has a questionnaire${other.clientName ? ` (${other.clientName})` : ''}, and this request brings its own.`;
+    return null;
+  }
+
+  const taken = intakes.find((i) => i.id !== what.value.id && i.projectId === project.id);
+  if (taken) return `This project already has a questionnaire${taken.clientName ? ` (${taken.clientName})` : ''}.`;
+  const mine = requests.find((r) => r.id === what.value.requestId && !r.projectId);
+  const other = requests.find((r) => r.id !== mine?.id && r.projectId === project.id);
+  if (mine && other) return `This project already has a template request${other.clientName ? ` (${other.clientName})` : ''}, and this questionnaire brings its own.`;
+  return null;
+}
+
+/** The projects it could join. */
+export const projectsFor = (what: Attachable, projects: Project[], requests: TemplateRequest[] = [], intakes: Intake[] = []) =>
+  projects.filter((p) => !projectProblem(what, p, requests, intakes));
+
+/**
+ * Projects with the likeliest first: the one named after this client wins,
+ * then a partial name match, then whatever was worked on most recently.
+ * Archived projects always sink, because a finished job is rarely the answer.
+ */
+export function rankProjectsForClient(who: ClientDetails, projects: Project[]): Project[] {
+  const name = who.name.trim().toLowerCase();
+  const score = (p: Project) => {
+    if (p.status === 'archived') return -1;
+    if (!name) return 0;
+    const from = clientNameFromProject(p).toLowerCase();
+    if (from && from === name) return 3;
+    const haystack = `${p.name} ${p.notes}`.toLowerCase();
+    if (haystack.includes(name)) return 2;
+    const first = name.split(' ')[0]!;
+    return first.length > 2 && haystack.includes(first) ? 1 : 0;
+  };
+  return [...projects].sort((a, b) => score(b) - score(a) || b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/**
+ * Attaches it to the project, whichever half it is. Throws rather than make a
+ * mess of a project that was filled while the inbox sat open.
+ */
+export async function attachToProject(repo: Repo, what: Attachable, project: Project, requests: TemplateRequest[] = [], intakes: Intake[] = []): Promise<void> {
+  const problem = projectProblem(what, project, requests, intakes);
+  if (problem) throw new Error(problem);
+  if (what.kind === 'request') await linkRequest(repo, what.value, project, intakes);
+  else await linkIntake(repo, what.value, project, requests);
+}
+
+/** Takes it back out, along with whatever it brought in. */
+export async function detachFromProject(repo: Repo, what: Attachable, requests: TemplateRequest[] = [], intakes: Intake[] = []): Promise<void> {
+  if (what.kind === 'request') await unlinkRequest(repo, what.value, intakes);
+  else await unlinkIntake(repo, what.value, requests);
+}
+
 /* --------------------------------------------------------------- pairing */
 
 /**
