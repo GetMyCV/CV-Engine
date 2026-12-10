@@ -68,7 +68,7 @@ export default function ClientJourneyPanel({
           step={templates}
           who={who}
           kind="templates"
-          href={journey.request ? '/requests' : undefined}
+          href={journey.request ? `/requests?open=${journey.request.id}` : undefined}
           hrefLabel="Open in Client requests"
           onStart={() => setAsking('templates')}
           onLinkExisting={() => onLinkExisting('templates')}
@@ -82,7 +82,7 @@ export default function ClientJourneyPanel({
           step={questionnaire}
           who={who}
           kind="questionnaire"
-          href={journey.intake ? '/intake' : undefined}
+          href={journey.intake ? `/intake?open=${journey.intake.id}` : undefined}
           hrefLabel="Read the answers"
           onStart={() => setAsking('questionnaire')}
           onLinkExisting={() => onLinkExisting('questionnaire')}

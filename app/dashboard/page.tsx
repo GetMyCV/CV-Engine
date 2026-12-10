@@ -12,6 +12,9 @@ import type { DocumentRecord, Project, Region } from '@/lib/types';
 import { DOC_KINDS, REGIONS } from '@/lib/types';
 import type { Repo, AuthUser } from '@/lib/store';
 import { STATUSES, newProject } from '@/lib/projects';
+import { findJourney } from '@/lib/client-journey';
+import type { TemplateRequest } from '@/lib/requests';
+import type { Intake } from '@/lib/questionnaire';
 import { importProjectFile, parseProjectUpload } from '@/lib/project-io';
 import { cx } from '@/lib/utils';
 import { findLocalWorkspace } from '@/lib/store/migrate-local';
@@ -24,6 +27,9 @@ function Dashboard({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [loadError, setLoadError] = useState('');
   const [docs, setDocs] = useState<DocumentRecord[]>([]);
+  /** The client side of each project, so the list says whose work it is. */
+  const [requests, setRequests] = useState<TemplateRequest[]>([]);
+  const [intakes, setIntakes] = useState<Intake[]>([]);
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState<'all' | Project['status']>('all');
   const [q, setQ] = useState('');
@@ -36,9 +42,16 @@ function Dashboard({ user, repo }: { user: AuthUser; repo: Repo }) {
   }, [user.mode]);
 
   const load = useCallback(async () => {
-    const [p, d] = await Promise.all([repo.listProjects(), repo.listDocuments()]);
+    const [p, d, r, i] = await Promise.all([
+      repo.listProjects(),
+      repo.listDocuments(),
+      repo.listRequests().catch(() => [] as TemplateRequest[]),
+      repo.listIntakes().catch(() => [] as Intake[]),
+    ]);
     setProjects(p);
     setDocs(d);
+    setRequests(r);
+    setIntakes(i);
   }, [repo]);
   useEffect(() => {
     load()
@@ -151,6 +164,9 @@ function Dashboard({ user, repo }: { user: AuthUser; repo: Repo }) {
           {shown.map((p) => {
             const pd = docs.filter((d) => d.projectId === p.id);
             const st = STATUSES.find((s) => s.id === p.status)!;
+            // Which client this project is for, and how far their two
+            // links have got — the same journey the project page shows.
+            const j = findJourney(p, requests, intakes);
             return (
               <Link key={p.id} href={`/project?id=${p.id}`} className="card group flex flex-col p-5 transition hover:-translate-y-0.5 hover:shadow-sheet">
                 <div className="flex items-start gap-3">
@@ -161,6 +177,17 @@ function Dashboard({ user, repo }: { user: AuthUser; repo: Repo }) {
                   </div>
                   <span className={cx('chip', st.className)}>{st.label}</span>
                 </div>
+                {(j.request || j.intake) && (
+                  <p className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-ink-mute">
+                    <span className="chip bg-brand-50 text-brand-700">{j.client.name || 'Client'}</span>
+                    <span>
+                      {[j.request && `Template: ${j.templates.label}`, j.intake && `Questionnaire: ${j.questionnaire.label}`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </p>
+                )}
+
                 <div className="mt-4 flex flex-wrap gap-1.5">
                   {DOC_KINDS.map((k) => {
                     const n = pd.filter((d) => d.kind === k.id).length;
