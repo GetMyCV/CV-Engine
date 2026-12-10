@@ -25,7 +25,21 @@ import { fromJson } from '@/lib/export/jsonresume';
 import { projectFileName } from '@/lib/export/project';
 import { exportProject } from '@/lib/project-io';
 import ClientJourneyPanel from '@/components/ClientJourney';
-import { findJourney, startQuestionnaire, startTemplateSelection, type ClientDetails, type ClientJourney } from '@/lib/client-journey';
+import {
+  findJourney,
+  linkIntake,
+  linkRequest,
+  rankForProject,
+  startQuestionnaire,
+  startTemplateSelection,
+  unlinkIntake,
+  unlinkRequest,
+  unlinkedIntakes,
+  unlinkedRequests,
+  type ClientDetails,
+  type ClientJourney,
+} from '@/lib/client-journey';
+import LinkClientDialog, { type LinkKind } from '@/components/project/LinkClientDialog';
 import type { TemplateRequest } from '@/lib/requests';
 import type { Intake } from '@/lib/questionnaire';
 import { clone, cx, debounce, downloadBlob, nowIso, slug, uid } from '@/lib/utils';
@@ -63,6 +77,7 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [adding, setAdding] = useState<DocKind | null>(params.get('new') ? 'cv' : null);
   const [editing, setEditing] = useState(false);
   const [bundling, setBundling] = useState(false);
+  const [linking, setLinking] = useState<LinkKind | null>(null);
   const { print, portal } = usePrint();
 
   // "new=1" opens the New CV dialog once; drop it so Back/refresh don't reopen it.
@@ -90,6 +105,11 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   useEffect(() => {
     load().catch((e) => toast(e.message, 'error'));
   }, [load, toast]);
+
+  // Above the early returns: a hook must run on every render, and the two
+  // below are read further down where `project` is known to exist.
+  const freeRequests = useMemo(() => (project ? rankForProject(project, unlinkedRequests(requests)) : []), [project, requests]);
+  const freeIntakes = useMemo(() => (project ? rankForProject(project, unlinkedIntakes(intakes)) : []), [project, intakes]);
 
   const saveProject = useMemo(() => debounce((p: Project) => repo.saveProject(p).catch((e) => toast(e.message, 'error')), 500), [repo, toast]);
   const update = (patch: Partial<Project>) => {
@@ -140,6 +160,36 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
       await load();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not create the link', 'error');
+    }
+  };
+
+  /**
+   * Attaching work that already exists. A request or questionnaire raised
+   * outside this project — from the inbox, or before the project was made —
+   * has no other way back to it, and only its projectId changes, so the wrong
+   * choice can be undone with Unlink.
+   */
+  const linkExisting = async (choice: { kind: 'request'; value: TemplateRequest } | { kind: 'intake'; value: Intake }) => {
+    if (!project) return;
+    try {
+      if (choice.kind === 'request') await linkRequest(repo, choice.value, project, intakes);
+      else await linkIntake(repo, choice.value, project);
+      setLinking(null);
+      toast(choice.kind === 'request' ? 'Template request linked to this project' : 'Questionnaire linked to this project', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not link it', 'error');
+    }
+  };
+
+  const unlink = async (kind: LinkKind) => {
+    try {
+      if (kind === 'templates' && journey.request) await unlinkRequest(repo, journey.request, intakes);
+      else if (kind === 'questionnaire' && journey.intake) await unlinkIntake(repo, journey.intake);
+      toast('Unlinked from this project', 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not unlink it', 'error');
     }
   };
 
@@ -234,8 +284,21 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
         journey={journey}
         onStartTemplates={sendTemplates}
         onStartQuestionnaire={sendQuestionnaire}
+        onLinkExisting={setLinking}
+        onUnlink={unlink}
+        linkable={{ templates: freeRequests.length, questionnaire: freeIntakes.length }}
         onCopied={(what) => toast(`${what} copied`, 'success')}
       />
+
+      {linking && (
+        <LinkClientDialog
+          kind={linking}
+          requests={freeRequests}
+          intakes={freeIntakes}
+          onClose={() => setLinking(null)}
+          onLink={linkExisting}
+        />
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_320px]">
         <div>

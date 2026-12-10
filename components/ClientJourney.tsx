@@ -31,11 +31,21 @@ export default function ClientJourneyPanel({
   journey,
   onStartTemplates,
   onStartQuestionnaire,
+  onLinkExisting,
+  onUnlink,
+  linkable,
   onCopied,
 }: {
   journey: ClientJourney;
   onStartTemplates: (client: ClientDetails, message: string) => Promise<void>;
   onStartQuestionnaire: (client: ClientDetails, message: string) => Promise<void>;
+  /** Opens the picker of requests and questionnaires attached to no project. */
+  onLinkExisting: (kind: 'templates' | 'questionnaire') => void;
+  /** Detaches what is attached, leaving the record itself untouched. */
+  onUnlink: (kind: 'templates' | 'questionnaire') => Promise<void>;
+  /** How many unattached records of each kind there are, so the offer to link
+      only appears when there is something to link. */
+  linkable: { templates: number; questionnaire: number };
   onCopied: (what: string) => void;
 }) {
   const [asking, setAsking] = useState<'templates' | 'questionnaire' | null>(null);
@@ -61,6 +71,9 @@ export default function ClientJourneyPanel({
           href={journey.request ? '/requests' : undefined}
           hrefLabel="Open in Client requests"
           onStart={() => setAsking('templates')}
+          onLinkExisting={() => onLinkExisting('templates')}
+          onUnlink={() => onUnlink('templates')}
+          linkable={linkable.templates}
           onCopied={onCopied}
         />
         <Step
@@ -72,6 +85,9 @@ export default function ClientJourneyPanel({
           href={journey.intake ? '/intake' : undefined}
           hrefLabel="Read the answers"
           onStart={() => setAsking('questionnaire')}
+          onLinkExisting={() => onLinkExisting('questionnaire')}
+          onUnlink={() => onUnlink('questionnaire')}
+          linkable={linkable.questionnaire}
           onCopied={onCopied}
         />
       </div>
@@ -100,6 +116,9 @@ function Step({
   href,
   hrefLabel,
   onStart,
+  onLinkExisting,
+  onUnlink,
+  linkable,
   onCopied,
 }: {
   icon: string;
@@ -110,8 +129,12 @@ function Step({
   href?: string;
   hrefLabel: string;
   onStart: () => void;
+  onLinkExisting: () => void;
+  onUnlink: () => Promise<void>;
+  linkable: number;
   onCopied: (what: string) => void;
 }) {
+  const [unlinking, setUnlinking] = useState(false);
   const text = step.url ? inviteText(kind, who, step.url) : '';
   return (
     <div className="rounded-xl border border-slate-200 p-3">
@@ -145,13 +168,37 @@ function Step({
                 {hrefLabel}
               </Link>
             )}
+            <button
+              className="btn-ghost btn-sm text-ink-mute"
+              disabled={unlinking}
+              title="Detach this from the project. The request itself is kept."
+              onClick={async () => {
+                setUnlinking(true);
+                try {
+                  await onUnlink();
+                } finally {
+                  setUnlinking(false);
+                }
+              }}
+            >
+              {unlinking ? 'Unlinking…' : 'Unlink'}
+            </button>
           </div>
           {!step.short && <p className="mt-1.5 text-[11px] text-amber-700">This is the full link — short links need the database.</p>}
         </>
       ) : (
-        <button className="btn-primary btn-sm mt-2" onClick={onStart}>
-          <Icon name="plus" className="h-3.5 w-3.5" /> Send {kind === 'templates' ? 'a template link' : 'the questionnaire'}
-        </button>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <button className="btn-primary btn-sm" onClick={onStart}>
+            <Icon name="plus" className="h-3.5 w-3.5" /> Send {kind === 'templates' ? 'a template link' : 'the questionnaire'}
+          </button>
+          {/* Only offered when something is actually waiting to be attached,
+              so the panel does not advertise an empty picker. */}
+          {linkable > 0 && (
+            <button className="btn-secondary btn-sm" onClick={onLinkExisting}>
+              Link an existing one ({linkable})
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

@@ -105,6 +105,82 @@ export function findJourney(project: Project, requests: TemplateRequest[], intak
 const linkFor = (r: TemplateRequest) => (r.code ? shortUrl(r.code) : requestLinkUrl(r, PRIMARY_ADMIN));
 const intakeUrl = (i: Intake) => (i.code ? shortUrl(i.code) : intakeLinkUrl(i, PRIMARY_ADMIN, i.clientPhone));
 
+/* --------------------------------------------------------------- linking */
+
+/**
+ * Attaching work that already exists.
+ *
+ * A request or a questionnaire only reaches a project when the project
+ * created it, or when a CV is started from a chosen template. Anything that
+ * arrived on its own — a request the admin raised from the inbox, a
+ * questionnaire sent before the project existed — had no way back to the
+ * project it belongs to. These attach one to the other, and detach it again
+ * when the wrong one is picked.
+ *
+ * Only `projectId` moves. Nothing is copied onto the project, so linking is
+ * reversible and cannot leave two records disagreeing.
+ */
+
+/** Requests not yet attached to any project. */
+export const unlinkedRequests = (requests: TemplateRequest[]) => requests.filter((r) => !r.projectId);
+
+/** Questionnaires not yet attached to any project. */
+export const unlinkedIntakes = (intakes: Intake[]) => intakes.filter((i) => !i.projectId);
+
+/**
+ * Candidates with the likeliest first.
+ *
+ * The admin usually links the client they are already looking at, so anything
+ * naming that client is offered before the rest; within each group the newest
+ * comes first, because a request made minutes ago is the one being linked.
+ */
+export function rankForProject<T extends { clientName: string; clientEmail: string; createdAt: string }>(
+  project: Project,
+  items: T[],
+): T[] {
+  const target = clientNameFromProject(project).toLowerCase().trim();
+  const score = (item: T) => {
+    const name = item.clientName.toLowerCase().trim();
+    if (!target || !name) return 0;
+    if (name === target) return 2;
+    return name.includes(target) || target.includes(name) ? 1 : 0;
+  };
+  return [...items].sort((a, b) => score(b) - score(a) || b.createdAt.localeCompare(a.createdAt));
+}
+
+/**
+ * Attaches a request to a project. A questionnaire raised from that same
+ * request and still unattached comes with it, the way it does when a CV is
+ * started from a chosen template: the two were always one client's work.
+ */
+export async function linkRequest(repo: Repo, request: TemplateRequest, project: Project, intakes: Intake[] = []): Promise<void> {
+  await repo.saveRequest({ ...request, projectId: project.id });
+  const intake = intakes.find((i) => i.requestId === request.id && !i.projectId);
+  if (intake) await repo.saveIntake({ ...intake, projectId: project.id });
+}
+
+/**
+ * Detaches a request. A questionnaire that was attached along with it is
+ * detached too; one linked on its own is left where it is, because the admin
+ * put it there deliberately.
+ */
+export async function unlinkRequest(repo: Repo, request: TemplateRequest, intakes: Intake[] = []): Promise<void> {
+  const projectId = request.projectId;
+  await repo.saveRequest({ ...request, projectId: null });
+  const intake = intakes.find((i) => i.requestId === request.id && i.projectId === projectId);
+  if (intake) await repo.saveIntake({ ...intake, projectId: null });
+}
+
+/** Attaches a questionnaire to a project on its own. */
+export async function linkIntake(repo: Repo, intake: Intake, project: Project): Promise<void> {
+  await repo.saveIntake({ ...intake, projectId: project.id });
+}
+
+/** Detaches a questionnaire, leaving its request where it is. */
+export async function unlinkIntake(repo: Repo, intake: Intake): Promise<void> {
+  await repo.saveIntake({ ...intake, projectId: null });
+}
+
 /* -------------------------------------------------------------- creating */
 
 /**
