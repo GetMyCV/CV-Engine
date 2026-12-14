@@ -40,6 +40,8 @@ import {
   type ClientJourney,
 } from '@/lib/client-journey';
 import LinkClientDialog, { type LinkKind } from '@/components/project/LinkClientDialog';
+import ApplyDesignDialog from '@/components/project/ApplyDesignDialog';
+import { applyDesign, isStyled, type Change } from '@/lib/apply-design';
 import type { TemplateRequest } from '@/lib/requests';
 import type { Intake } from '@/lib/questionnaire';
 import { clone, cx, debounce, downloadBlob, nowIso, slug, uid } from '@/lib/utils';
@@ -78,6 +80,7 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [editing, setEditing] = useState(false);
   const [bundling, setBundling] = useState(false);
   const [linking, setLinking] = useState<LinkKind | null>(null);
+  const [styling, setStyling] = useState(false);
   const { print, portal } = usePrint();
 
   // "new=1" opens the New CV dialog once; drop it so Back/refresh don't reopen it.
@@ -131,6 +134,21 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const cvDoc = docs.find((d) => d.kind === 'cv') as DocumentRecord<CvData> | undefined;
   const report = cvDoc ? analyzeCv(normalizeCv(cvDoc.data), { region: project.region, jobDescription: project.jobDescription, targetRole: project.targetRole }) : null;
   const keywords = extractKeywords(project.jobDescription, 20);
+
+  /**
+   * Puts one template on the documents chosen in the dialog. Each keeps a
+   * version of itself from just before, so Restore in its history undoes it.
+   */
+  const applyTemplate = async (list: Change[], resetOverrides: boolean) => {
+    try {
+      const n = await applyDesign(repo, list, { resetOverrides });
+      setStyling(false);
+      toast(`Template applied to ${n} ${n === 1 ? 'document' : 'documents'}`, 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not apply the template', 'error');
+    }
+  };
 
   const duplicate = async (d: DocumentRecord) => {
     const copy: DocumentRecord = { ...clone(d), id: uid(), title: `${d.title} (copy)`, createdAt: nowIso(), updatedAt: nowIso(), versions: [] };
@@ -290,6 +308,17 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
         onCopied={(what) => toast(`${what} copied`, 'success')}
       />
 
+      {styling && (
+        <ApplyDesignDialog
+          project={project}
+          docs={docs}
+          chosen={journey.request?.selection?.designId ?? null}
+          chosenBy={journey.client.name}
+          onClose={() => setStyling(false)}
+          onApply={applyTemplate}
+        />
+      )}
+
       {linking && (
         <LinkClientDialog
           kind={linking}
@@ -304,10 +333,17 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
         <div>
           <div className="flex items-center justify-between">
             <h2 className="font-display text-lg font-semibold">Documents</h2>
-            <label className="btn-ghost btn-sm cursor-pointer" title="Import a CV Engine document (.json) or a JSON Resume">
-              <Icon name="upload" className="h-3.5 w-3.5" /> Import JSON
-              <input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) importDocument(f); e.target.value = ''; }} />
-            </label>
+            <div className="flex flex-wrap items-center gap-1">
+              {docs.some(isStyled) && (
+                <button className="btn-ghost btn-sm" onClick={() => setStyling(true)} title="Put one template on every CV and letter in this project">
+                  <Icon name="palette" className="h-3.5 w-3.5" /> Apply a template
+                </button>
+              )}
+              <label className="btn-ghost btn-sm cursor-pointer" title="Import a CV Engine document (.json) or a JSON Resume">
+                <Icon name="upload" className="h-3.5 w-3.5" /> Import JSON
+                <input type="file" accept="application/json,.json" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; if (f) importDocument(f); e.target.value = ''; }} />
+              </label>
+            </div>
           </div>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
             {DOC_KINDS.map((k) => (
