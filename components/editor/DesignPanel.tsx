@@ -1,8 +1,8 @@
 'use client';
 import { useState } from 'react';
-import type { CvData, Region, SectionKey } from '@/lib/types';
+import type { CvBreaks, CvData, Region, SectionKey } from '@/lib/types';
 import { DESIGN_COUNT, FONTS, PALETTES, designById } from '@/lib/designs';
-import { REGION_RULES, sectionTitle, sectionHasContent, newCustomSection } from '@/lib/cv-model';
+import { REGION_RULES, defaultBreaks, sectionTitle, sectionHasContent, newCustomSection } from '@/lib/cv-model';
 import Modal from '@/components/ui/Modal';
 import DesignGallery from '@/components/cv/DesignGallery';
 import DesignThumb from '@/components/cv/DesignThumb';
@@ -58,6 +58,8 @@ export default function DesignPanel({ cv, set, region, onSnapshot }: { cv: CvDat
         <Toggle label="Show photo (if design and region allow)" checked={d.showPhoto} onChange={(v) => up({ showPhoto: v })} />
       </div>
 
+      <PageBreaks cv={cv} set={set} />
+
       <SectionOrder cv={cv} set={set} />
 
       <Modal open={gallery} onClose={() => setGallery(false)} title={`Choose a design — ${DESIGN_COUNT} options`} wide="xl">
@@ -105,6 +107,7 @@ function SectionOrder({ cv, set }: { cv: CvData; set: (fn: (cv: CvData) => CvDat
                 onChange={(e) => set((c) => ({ ...c, sectionTitles: { ...c.sectionTitles, [k]: e.target.value } }))}
                 aria-label={`Rename ${sectionTitle(cv, k)}`}
               />
+              <BreakButton cv={cv} set={set} k={k} />
               <button className="btn-ghost btn-sm" onClick={() => toggle(k)} aria-label={hidden ? 'Show' : 'Hide'}>
                 <Icon name={hidden ? 'eyeOff' : 'eye'} className="h-3.5 w-3.5" />
               </button>
@@ -130,5 +133,98 @@ function SectionOrder({ cv, set }: { cv: CvData; set: (fn: (cv: CvData) => CvDat
         <Icon name="plus" className="h-3.5 w-3.5" /> Add custom section
       </button>
     </div>
+  );
+}
+
+/**
+ * Where the page is allowed to break.
+ *
+ * A job cut in half by a page edge reads as two half-jobs, so keeping each
+ * entry whole is on from the start. Holding whole sections together can cost
+ * a page, so that is a choice — and can be made one section at a time in the
+ * list below, which is usually what a CV actually needs.
+ */
+function PageBreaks({ cv, set }: { cv: CvData; set: (fn: (cv: CvData) => CvData) => void }) {
+  const b = cv.design.breaks ?? defaultBreaks();
+  const up = (patch: Partial<CvBreaks>) => set((c) => ({ ...c, design: { ...c.design, breaks: { ...(c.design.breaks ?? defaultBreaks()), ...patch } } }));
+  const named = b.keepTogether.length;
+  return (
+    <div>
+      <span className="label">Page breaks</span>
+      <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-3">
+        <p className="text-xs text-ink-mute">
+          Nothing here changes a word of the CV — only where a page is allowed to end. The preview shows the breaks exactly as they
+          will print.
+        </p>
+        <Toggle
+          label="Keep each job, degree and project whole"
+          checked={b.keepEntries}
+          onChange={(v) => up({ keepEntries: v })}
+        />
+        <Toggle
+          label="Keep every section whole where it fits on a page"
+          checked={b.keepSections}
+          onChange={(v) => up({ keepSections: v })}
+        />
+        {!b.keepSections && named > 0 && (
+          <p className="text-xs text-ink-mute">
+            {named === 1 ? 'One section is' : `${named} sections are`} kept whole on {named === 1 ? 'its' : 'their'} own, set in the list below.
+          </p>
+        )}
+        <Select
+          label="Never strand fewer than"
+          value={String(b.minLines)}
+          onChange={(v) => up({ minLines: Number(v) })}
+          options={[
+            { value: '1', label: 'Any number of bullets — break wherever it falls' },
+            { value: '2', label: '2 bullets on either side of a break' },
+            { value: '3', label: '3 bullets on either side of a break' },
+          ]}
+          hint="Stops a single bullet being left behind at the foot of a page, or carried over alone to the top of the next."
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The three things a section can ask of the page edge, cycled by one button. */
+type BreakMode = 'auto' | 'keep' | 'new-page';
+
+const BREAK_MODES: { id: BreakMode; icon: string; label: string; title: string }[] = [
+  { id: 'auto', icon: '↕', label: '', title: 'Breaks wherever it falls. Click to keep this section on one page.' },
+  { id: 'keep', icon: '⊏', label: 'Whole', title: 'Kept on one page where it fits. Click to start it on a new page.' },
+  { id: 'new-page', icon: '⤓', label: 'Page', title: 'Always starts a new page. Click to go back to breaking wherever it falls.' },
+];
+
+function BreakButton({ cv, set, k }: { cv: CvData; set: (fn: (cv: CvData) => CvData) => void; k: SectionKey }) {
+  const b = cv.design.breaks ?? defaultBreaks();
+  const mode: BreakMode = b.newPage.includes(k) ? 'new-page' : b.keepTogether.includes(k) ? 'keep' : 'auto';
+  const next: BreakMode = mode === 'auto' ? 'keep' : mode === 'keep' ? 'new-page' : 'auto';
+  const current = BREAK_MODES.find((m) => m.id === mode)!;
+  const cycle = () =>
+    set((c) => {
+      const cur = c.design.breaks ?? defaultBreaks();
+      return {
+        ...c,
+        design: {
+          ...c.design,
+          breaks: {
+            ...cur,
+            keepTogether: next === 'keep' ? [...cur.keepTogether.filter((x) => x !== k), k] : cur.keepTogether.filter((x) => x !== k),
+            newPage: next === 'new-page' ? [...cur.newPage.filter((x) => x !== k), k] : cur.newPage.filter((x) => x !== k),
+          },
+        },
+      };
+    });
+  return (
+    <button
+      className={cx('btn-ghost btn-sm gap-1 px-1.5 font-mono text-[11px]', mode !== 'auto' && 'text-brand-600')}
+      onClick={cycle}
+      title={current.title}
+      aria-label={`Page break for ${sectionTitle(cv, k)}: ${mode === 'auto' ? 'wherever it falls' : mode === 'keep' ? 'keep on one page' : 'start a new page'}`}
+    >
+      <span aria-hidden>{current.icon}</span>
+      {current.label && <span className="font-sans font-semibold">{current.label}</span>}
+    </button>
   );
 }

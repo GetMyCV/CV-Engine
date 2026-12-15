@@ -213,6 +213,27 @@ export type SectionKey =
 export type DateFormat = 'MMM YYYY' | 'MMMM YYYY' | 'MM/YYYY' | 'YYYY';
 export type PageSize = 'A4' | 'Letter';
 
+/**
+ * Where the page is allowed to break.
+ *
+ * A CV read on paper is read section by section, so a job cut in half by a
+ * page edge — the title and first bullet at the foot of one page, the rest on
+ * the next — reads as two half-jobs. These say what must stay together; the
+ * paginator in lib/paginate.ts obeys them on screen and in the PDF alike.
+ */
+export type CvBreaks = {
+  /** Never split one job, degree, project or award across two pages. */
+  keepEntries: boolean;
+  /** Keep every section whole, for those short enough to fit on a page. */
+  keepSections: boolean;
+  /** The fewest list items a break may strand on either side of it. */
+  minLines: number;
+  /** Sections kept whole even when `keepSections` is off. */
+  keepTogether: SectionKey[];
+  /** Sections that always start at the top of a fresh page. */
+  newPage: SectionKey[];
+};
+
 export type CvDesignSettings = {
   designId: string;
   /** Overrides the design's accent colour when set. */
@@ -224,6 +245,7 @@ export type CvDesignSettings = {
   pageSize: PageSize;
   showPhoto: boolean;
   dateFormat: DateFormat;
+  breaks: CvBreaks;
 };
 
 export type CvData = {

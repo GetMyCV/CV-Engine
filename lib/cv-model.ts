@@ -1,4 +1,5 @@
 import type {
+  CvBreaks,
   CvData,
   CvDesignSettings,
   CvPersonal,
@@ -365,9 +366,18 @@ export function emptyCv(region: Region = 'international', designId?: string): Cv
       pageSize: rules.pageSize,
       showPhoto: rules.photo !== 'avoid',
       dateFormat: rules.dateFormat,
+      breaks: defaultBreaks(),
     },
   };
 }
+
+/**
+ * Keeping each job and degree whole is what nearly every CV wants, and it
+ * costs almost nothing: an entry is a few lines, so moving one down rarely
+ * adds a page. Holding whole sections together can, so that is opt-in, and
+ * can be turned on for one section at a time instead.
+ */
+export const defaultBreaks = (): CvBreaks => ({ keepEntries: true, keepSections: false, minLines: 2, keepTogether: [], newPage: [] });
 
 /** Fills missing fields of a stored CV (older versions, imports) from the empty model. */
 export function normalizeCv(raw: Partial<CvData> | null | undefined): CvData {
@@ -399,7 +409,12 @@ export function normalizeCv(raw: Partial<CvData> | null | undefined): CvData {
     sectionOrder: order.filter((k) => !k.startsWith('custom:') || arr<{ id: string }>(d.custom, []).some((c) => `custom:${c.id}` === k)),
     hiddenSections: arr(d.hiddenSections, []),
     sectionTitles: d.sectionTitles ?? {},
-    design: { ...base.design, ...(d.design ?? {}) },
+    design: {
+      ...base.design,
+      ...(d.design ?? {}),
+      // Saved before page breaks were a setting, or half-written by an import.
+      breaks: { ...defaultBreaks(), ...((d.design as Partial<CvDesignSettings> | undefined)?.breaks ?? {}) },
+    },
   };
 }
 
