@@ -2,7 +2,7 @@ import { Fragment } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { CvData, CvLanguage, SectionKey, SkillItem } from '@/lib/types';
 import { designById, fontById, themeFor, type Design, type SkillStyle } from '@/lib/designs';
-import { fullName, sectionTitle, visibleSections, REGION_RULES } from '@/lib/cv-model';
+import { defaultBreaks, fullName, sectionTitle, visibleSections, REGION_RULES } from '@/lib/cv-model';
 import { displayUrl, filled, formatRange, formatYm, toHref, cx } from '@/lib/utils';
 import { linkifyParts } from '@/lib/linkify';
 import type { Region } from '@/lib/types';
@@ -79,6 +79,9 @@ export default function CvRenderer({ cv, designId, region = 'international', lin
       style={vars}
       data-cv-sheet
       data-page-height={page.height}
+      // The paginator reads these off the sheet, so the editor preview, every
+      // thumbnail and the print window all break pages the same way.
+      data-breaks={JSON.stringify(cv.design.breaks ?? defaultBreaks())}
       aria-label={`CV of ${fullName(cv.personal) || 'Your Name'}`}
     >
       <Header ctx={ctx} photo={allowPhoto} hasSidebar={hasSidebar} />
@@ -595,7 +598,7 @@ function Section({ k, ctx }: { k: SectionKey; ctx: Ctx }) {
   })();
 
   return (
-    <section className={cx('cv-section', `cv-s-${k.split(':')[0]}`)}>
+    <section className={cx('cv-section', `cv-s-${k.split(':')[0]}`)} data-section={k}>
       <Heading>{title}</Heading>
       <div className="cv-section-body">{body}</div>
     </section>

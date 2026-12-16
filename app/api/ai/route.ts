@@ -6,7 +6,7 @@ import { SYSTEM, buildPrompt, type AiTask } from '@/lib/ai/prompts';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const TASKS: AiTask[] = ['improve-bullets', 'summary', 'tailor', 'letter', 'linkedin-about', 'linkedin-headline', 'proofread'];
+const TASKS: AiTask[] = ['improve-bullets', 'summary', 'tailor', 'letter', 'linkedin-about', 'linkedin-headline', 'proofread', 'optimize-unit'];
 const MAX_INPUT = 40_000;
 
 // Best-effort per-instance rate limit: 30 requests / 10 minutes / IP.

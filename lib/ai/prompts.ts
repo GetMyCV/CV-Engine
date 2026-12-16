@@ -2,7 +2,7 @@
  * Prompts for the AI writing assistant. Each task returns plain text so the
  * editor can drop it straight into a field.
  */
-export type AiTask = 'improve-bullets' | 'summary' | 'tailor' | 'letter' | 'linkedin-about' | 'linkedin-headline' | 'proofread';
+export type AiTask = 'improve-bullets' | 'summary' | 'tailor' | 'letter' | 'linkedin-about' | 'linkedin-headline' | 'proofread' | 'optimize-unit';
 
 export const SYSTEM = `You are an expert CV writer, recruiter and career coach who writes for applicant tracking systems (ATS) and human recruiters.
 Rules you always follow:
@@ -56,6 +56,14 @@ export function buildPrompt(task: AiTask, i: Input): { prompt: string; maxTokens
       return {
         maxTokens: 600,
         prompt: `${ctx}\n\nWrite 5 alternative LinkedIn headlines (each under 220 characters) that are keyword-rich for recruiter search. Use formats like "Role | Specialism | Proof". One per line, no numbering.`,
+      };
+    case 'optimize-unit':
+      // One piece of writing from anywhere in the CV. The facts around it are
+      // given as context and marked as not to be changed, because a model that
+      // improves a date or an employer has broken the CV, not improved it.
+      return {
+        maxTokens: 1500,
+        prompt: `${ctx}\n\nSection: ${i.section ?? ''}\n${i.context ? `This writing belongs to: ${i.context}${i.current === 'true' ? ' (current — present tense)' : i.current === 'false' ? ' (finished — past tense)' : ''}\n` : ''}\n<text>\n${i.text}\n</text>\n\nRewrite this so it reads as strongly as the rest of a professional CV: concrete, specific, free of clichés and filler, and aligned with the target role's language where the candidate honestly matches it.\n\nHard rules:\n- Keep every fact. Do not change or add an employer, institution, date, title, number or technology.\n- Where a number would make it land and none is given, leave a placeholder such as [X%] for the candidate to fill in.\n- Keep roughly the same length; never pad.\n- If it is already strong, return it unchanged rather than rewriting for the sake of it.\n${i.shape === 'bullets' ? '- Return one bullet per line, with no bullet characters, keeping roughly the same number of bullets.' : '- Return a single paragraph with no heading.'}\n\nReturn only the rewritten text.`,
       };
     case 'proofread':
       return {

@@ -24,6 +24,8 @@ import GrammarPanel from './GrammarPanel';
 import DesignPanel from './DesignPanel';
 import { useDocument } from './useDocument';
 import { AiButton, useAiAvailable, EducationEditor, ExperienceEditor, LanguagesEditor, PersonalEditor, SimpleSections, SkillsEditor, SummaryEditor } from './CvSections';
+import AiOptimizeDialog from './AiOptimizeDialog';
+import { applyUnits, optimizableUnits, unitsIn } from '@/lib/ai/optimize';
 
 type Tab = 'content' | 'design' | 'ats' | 'grammar' | 'tailor';
 
@@ -53,6 +55,11 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
   const cv = doc?.data;
   const region = project?.region ?? 'international';
   const score = useMemo(() => (cv ? analyzeCv(cv, { region, jobDescription: project?.jobDescription, targetRole: project?.targetRole, pages }).score : 0), [cv, region, project, pages]);
+  /** Claude over the whole CV, or over one section; null when the dialog is shut. */
+  const [optimizing, setOptimizing] = useState<{ only?: SectionKey } | null>(null);
+  // Above the early returns below: hooks must run in the same order every time.
+  const aiOn = useAiAvailable();
+  const aiUnits = useMemo(() => (cv ? optimizableUnits(cv).length : 0), [cv]);
   const grammarCount = useMemo(() => (cv ? cvFields(cv).reduce((n, f) => n + checkText(f.text, { mode: 'cv', locale: region === 'us' ? 'en-US' : region === 'canada' ? 'en-CA' : 'en-GB' }).length, 0) : 0), [cv, region]);
   const onPages = useCallback((n: number) => setPages(n), []);
 
@@ -121,6 +128,19 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
           <div ref={formRef} className="min-h-0 flex-1 overflow-y-auto p-4">
             {tab === 'content' && (
               <div className="space-y-2">
+                {aiOn ? (
+                  aiUnits > 0 && (
+                    <button className="btn-secondary w-full justify-center" onClick={() => setOptimizing({})}>
+                      <Icon name="sparkles" className="h-3.5 w-3.5" /> Optimize this CV with Claude ({aiUnits} {aiUnits === 1 ? 'piece' : 'pieces'} of writing)
+                    </button>
+                  )
+                ) : (
+                  <p className="rounded-lg bg-slate-100 px-3 py-2 text-[11px] leading-relaxed text-ink-mute">
+                    Claude is switched off for this site. The AI features need this app’s API running on a server with an Anthropic
+                    API key, and <code>NEXT_PUBLIC_API_BASE</code> pointing at it — a static site has nowhere to keep the key. See the
+                    README.
+                  </p>
+                )}
                 <Accordion id="personal" title="Personal details" open={open} setOpen={setOpen} done={Boolean(cv.personal.firstName && cv.personal.email)}>
                   <PersonalEditor cv={cv} set={set} project={project} />
                 </Accordion>
@@ -141,6 +161,11 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
                       onRemove={k.startsWith('custom:') ? () => set((c) => ({ ...c, custom: c.custom.filter((s) => `custom:${s.id}` !== k), sectionOrder: c.sectionOrder.filter((x) => x !== k) })) : undefined}
                     >
                       {meta && <p className="mb-3 rounded-lg bg-brand-50/60 px-3 py-2 text-[11px] leading-relaxed text-brand-800">💡 {meta.guidance}</p>}
+                      {aiOn && unitsIn(cv, k).length > 0 && (
+                        <button className="btn-ghost btn-sm mb-2" onClick={() => setOptimizing({ only: k })}>
+                          <Icon name="sparkles" className="h-3.5 w-3.5" /> Optimize this section with Claude
+                        </button>
+                      )}
                       {sectionEditor(k)}
                     </Accordion>
                   );
@@ -175,6 +200,20 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
       <button className="no-print fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white shadow-lg lg:hidden" onClick={() => setMobilePreview((m) => !m)}>
         {mobilePreview ? 'Edit' : 'Preview'}
       </button>
+      {optimizing && (
+        <AiOptimizeDialog
+          cv={cv}
+          project={project}
+          only={optimizing.only}
+          onClose={() => setOptimizing(null)}
+          onApply={(accepted) => {
+            // One version for the whole batch, so accepting ten rewrites is
+            // one step to undo rather than ten.
+            snapshot(optimizing.only ? `Before Claude improved ${sectionTitle(cv, optimizing.only)}` : 'Before Claude optimized the CV');
+            set((c) => applyUnits(c, accepted));
+          }}
+        />
+      )}
       {portal}
     </div>
   );
