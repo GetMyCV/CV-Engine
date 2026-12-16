@@ -1,0 +1,44 @@
+# Deploys the CV Engine API (Cloudflare Worker) that holds the Anthropic key.
+#
+# GitHub Pages serves static files, so the admin app has nowhere to keep a
+# credential. This Worker keeps it instead. Nothing secret is in this file or
+# in the repository: the Cloudflare token comes from a repository secret, and
+# the Anthropic and Supabase keys are set once on the Worker itself with
+#   npx wrangler secret put ANTHROPIC_API_KEY
+#   npx wrangler secret put SUPABASE_URL
+#   npx wrangler secret put SUPABASE_ANON_KEY
+name: Deploy API Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - 'lib/ai/prompts.ts'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Without the token there is nothing to deploy to, so the job is skipped
+    # rather than failing every push for a repo that has not set it up yet.
+    if: ${{ vars.WORKER_ENABLED == '1' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Deploy
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy

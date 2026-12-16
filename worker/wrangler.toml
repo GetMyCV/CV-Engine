@@ -1,0 +1,23 @@
+# The CV Engine API, as a Cloudflare Worker.
+#
+# The admin app is a static site on GitHub Pages, which has nowhere to keep a
+# credential: anything the build knows ends up in the JavaScript the browser
+# downloads. So the Anthropic key lives here instead, as a Worker secret, and
+# the browser only ever talks to this Worker.
+#
+# Deploying:
+#   npx wrangler secret put ANTHROPIC_API_KEY     # never in the repo
+#   npx wrangler secret put SUPABASE_URL
+#   npx wrangler secret put SUPABASE_ANON_KEY
+#   npx wrangler deploy
+# or let .github/workflows/deploy-worker.yml do it, with CLOUDFLARE_API_TOKEN
+# as a repository secret.
+name = "cv-engine-api"
+main = "src/index.ts"
+compatibility_date = "2026-09-01"
+
+[vars]
+# Browser origins allowed to call this Worker. Anything else is refused.
+ALLOWED_ORIGINS = "https://getmycv.github.io,http://localhost:3000"
+# Who may use the AI, checked against the signed-in Supabase user's email.
+ADMIN_EMAILS = "inbox.ashen@gmail.com"
