@@ -16,8 +16,15 @@ name = "cv-engine-api"
 main = "src/index.ts"
 compatibility_date = "2026-09-01"
 
+[ai]
+# Cloudflare's own models. No API key exists for this and none is needed.
+binding = "AI"
+
 [vars]
 # Browser origins allowed to call this Worker. Anything else is refused.
 ALLOWED_ORIGINS = "https://getmycv.github.io,http://localhost:3000"
 # Who may use the AI, checked against the signed-in Supabase user's email.
 ADMIN_EMAILS = "inbox.ashen@gmail.com"
+# Which Cloudflare model to use. Any from the Workers AI catalogue that your
+# plan allows; the default is on the free plan.
+WORKERS_AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"

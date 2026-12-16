@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MAX_IN_WINDOW, WINDOW_MS, allowedOrigin, bearer, cleanInput, isAdminEmail, overLimit, type Env } from '../worker/src/lib';
+import {
+  DEFAULT_WORKERS_AI_MODEL,
+  MAX_IN_WINDOW,
+  WINDOW_MS,
+  allowedOrigin,
+  bearer,
+  callWorkersAi,
+  chooseProvider,
+  cleanInput,
+  extractText,
+  isAdminEmail,
+  overLimit,
+  providerLabel,
+  workersAiModel,
+  type Env,
+} from '../worker/src/lib';
 
 const env: Env = {
   ALLOWED_ORIGINS: 'https://getmycv.github.io,http://localhost:3000',
@@ -45,3 +60,53 @@ test('one account cannot run up a bill in a loop', () => {
   assert.equal(overLimit('u2', now, store), false, 'another administrator is unaffected');
   assert.equal(overLimit('u1', now + WINDOW_MS + 1, store), false, 'and the window eventually clears');
 });
+
+/* -------------------------------------------------------------- provider */
+
+test('Claude is used when a key is there, Cloudflare when it is not', () => {
+  assert.equal(chooseProvider({ ...env, ANTHROPIC_API_KEY: 'sk-ant-x', AI: fakeAi() }), 'anthropic', 'a paid key wins');
+  assert.equal(chooseProvider({ ...env, AI: fakeAi() }), 'workers-ai', 'no key, but Cloudflare needs none');
+  assert.equal(chooseProvider(env), 'none', 'neither, so the app shows nothing');
+});
+
+test('the model is named honestly, whichever it is', () => {
+  assert.equal(providerLabel('anthropic'), 'Claude');
+  assert.equal(providerLabel('workers-ai'), 'Workers AI', 'Cloudflare’s work is not credited to Claude');
+  assert.equal(providerLabel('none'), 'AI');
+});
+
+test('the Cloudflare model can be swapped without a code change', () => {
+  assert.equal(workersAiModel(env), DEFAULT_WORKERS_AI_MODEL);
+  assert.equal(workersAiModel({ ...env, WORKERS_AI_MODEL: '  @cf/other/model ' }), '@cf/other/model');
+  assert.equal(workersAiModel({ ...env, WORKERS_AI_MODEL: '   ' }), DEFAULT_WORKERS_AI_MODEL, 'a blank falls back');
+});
+
+test('the text is found whatever shape the model answered in', () => {
+  assert.equal(extractText({ response: ' Cloudflare answers like this ' }), 'Cloudflare answers like this');
+  assert.equal(extractText({ result: { response: 'nested' } }), 'nested');
+  assert.equal(extractText({ content: [{ type: 'text', text: 'Anthropic ' }, { type: 'text', text: 'answers like this' }] }), 'Anthropic answers like this');
+  assert.equal(extractText({ content: [{ type: 'thinking', text: 'working out' }] }), '', 'only the answer, not the working out');
+  assert.equal(extractText(null), '', 'and nothing unusable reaches the CV');
+  assert.equal(extractText({ unexpected: true }), '');
+});
+
+test('Cloudflare is asked with the system prompt, the text and thinking turned off', async () => {
+  const calls: { model: string; input: Record<string, unknown> }[] = [];
+  const e = { ...env, AI: { run: async (model: string, input: unknown) => (calls.push({ model, input: input as Record<string, unknown> }), { response: 'rewritten' }) } };
+
+  const out = await callWorkersAi(e, 'SYSTEM RULES', 'Rewrite this.', 900);
+
+  assert.equal(out, 'rewritten');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.model, DEFAULT_WORKERS_AI_MODEL);
+  assert.deepEqual(calls[0]!.input.messages, [
+    { role: 'system', content: 'SYSTEM RULES' },
+    { role: 'user', content: 'Rewrite this.' },
+  ]);
+  assert.equal(calls[0]!.input.max_tokens, 900);
+  assert.deepEqual(calls[0]!.input.chat_template_kwargs, { enable_thinking: false }, 'a CV must not contain the model’s working out');
+});
+
+function fakeAi() {
+  return { run: async () => ({ response: '' }) };
+}

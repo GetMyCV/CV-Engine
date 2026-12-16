@@ -30,6 +30,7 @@ export default function AiOptimizeDialog({
   cv,
   project,
   only,
+  label = 'AI',
   onClose,
   onApply,
 }: {
@@ -37,6 +38,8 @@ export default function AiOptimizeDialog({
   project: Project | null;
   /** Limit to one section, for the button that sits in a section header. */
   only?: SectionKey;
+  /** What to call the model, so a Workers AI deployment is not credited to Claude. */
+  label?: string;
   onClose: () => void;
   onApply: (accepted: { id: string; text: string }[]) => Promise<void> | void;
 }) {
@@ -93,7 +96,7 @@ export default function AiOptimizeDialog({
           const changed = isChange(unit.text, after);
           update(unit.id, { state: changed ? 'done' : 'same', after, take: changed });
         } catch (e) {
-          update(unit.id, { state: 'failed', error: e instanceof Error ? e.message : 'Claude could not be reached' });
+          update(unit.id, { state: 'failed', error: e instanceof Error ? e.message : `${label} could not be reached` });
         }
       }
     };
@@ -114,7 +117,7 @@ export default function AiOptimizeDialog({
     return [...groups.entries()];
   }, [rows]);
 
-  const title = only ? `Optimize ${sectionTitle(cv, only)} with Claude` : 'Optimize this CV with Claude';
+  const title = only ? `Optimize ${sectionTitle(cv, only)} with ${label}` : `Optimize this CV with ${label}`;
 
   return (
     <Modal
@@ -129,11 +132,11 @@ export default function AiOptimizeDialog({
           </button>
           {!started ? (
             <button className="btn-primary" disabled={picked.size === 0} onClick={run}>
-              <Icon name="sparkles" className="h-3.5 w-3.5" /> Ask Claude ({picked.size})
+              <Icon name="sparkles" className="h-3.5 w-3.5" /> Ask {label} ({picked.size})
             </button>
           ) : (
             <button className="btn-primary" disabled={running || accepted.length === 0} onClick={apply}>
-              {running ? 'Claude is working…' : accepted.length === 0 ? 'Nothing accepted' : `Apply ${accepted.length} ${accepted.length === 1 ? 'rewrite' : 'rewrites'}`}
+              {running ? `${label} is working…` : accepted.length === 0 ? 'Nothing accepted' : `Apply ${accepted.length} ${accepted.length === 1 ? 'rewrite' : 'rewrites'}`}
             </button>
           )}
         </>
@@ -146,12 +149,12 @@ export default function AiOptimizeDialog({
       ) : !started ? (
         <div className="space-y-3">
           <p className="text-sm text-ink-soft">
-            Claude rewrites each piece of writing on its own and shows you both versions. Dates, employers, institutions, titles and
+            {label} rewrites each piece of writing on its own and shows you both versions. Dates, employers, institutions, titles and
             numbers are left exactly as they are — only the writing changes, and nothing is saved until you accept it.
           </p>
           {!project?.jobDescription && (
             <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              No job description on this project. Claude will write for the target role alone; paste the advert into Project details
+              No job description on this project. {label} will write for the target role alone; paste the advert into Project details
               first and the rewrites will use its wording.
             </p>
           )}
@@ -177,7 +180,7 @@ export default function AiOptimizeDialog({
         <div className="space-y-4">
           <p className="text-sm text-ink-soft">
             {running
-              ? `Claude is rewriting ${rows.filter((r) => r.state === 'running' || r.state === 'waiting').length} of ${rows.length}…`
+              ? `${label} is rewriting ${rows.filter((r) => r.state === 'running' || r.state === 'waiting').length} of ${rows.length}…`
               : `${ready.length} of ${rows.length} came back changed. Tick the ones to keep — the rest of the CV is untouched.`}
           </p>
 

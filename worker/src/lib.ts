@@ -7,7 +7,16 @@
  * stops the Worker booting at all.
  */
 export type Env = {
-  /** Secret. The only copy outside Anthropic's dashboard. */
+  /**
+   * Cloudflare's own models, bound with `[ai]` in wrangler.toml. No API key
+   * exists for this and none is needed: the account is the credential. The
+   * Workers Free plan includes 10,000 Neurons a day, which is far more than
+   * an admin rewriting CVs will use.
+   */
+  AI?: { run: (model: string, input: unknown) => Promise<unknown> };
+  /** Which of Cloudflare's models to use. A var, not a secret. */
+  WORKERS_AI_MODEL?: string;
+  /** Optional secret. When present, Claude is used instead: better writing, billed by Anthropic. */
   ANTHROPIC_API_KEY?: string;
   /** Secrets. Used to ask Supabase who a caller is. */
   SUPABASE_URL?: string;
@@ -60,4 +69,66 @@ export function cleanInput(raw: Record<string, unknown> | undefined): Record<str
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw ?? {})) if (typeof v === 'string') out[k] = v;
   return out;
+}
+
+/* -------------------------------------------------------------- provider */
+
+export type Provider = 'anthropic' | 'workers-ai' | 'none';
+
+/** Cloudflare's default. Named on the free plan in the Workers AI docs. */
+export const DEFAULT_WORKERS_AI_MODEL = '@cf/google/gemma-4-26b-a4b-it';
+
+/**
+ * Which model answers.
+ *
+ * Claude wins when a key is there, because it writes better and someone has
+ * chosen to pay for it. Otherwise Cloudflare's own models, which need no key
+ * and no second account — the reason this works at all for someone who has
+ * not got an Anthropic key.
+ */
+export function chooseProvider(env: Env): Provider {
+  if (env.ANTHROPIC_API_KEY) return 'anthropic';
+  if (env.AI) return 'workers-ai';
+  return 'none';
+}
+
+export const workersAiModel = (env: Env) => env.WORKERS_AI_MODEL?.trim() || DEFAULT_WORKERS_AI_MODEL;
+
+/** What the app shows next to the buttons, so it never credits the wrong model. */
+export const providerLabel = (p: Provider) => (p === 'anthropic' ? 'Claude' : p === 'workers-ai' ? 'Workers AI' : 'AI');
+
+/**
+ * The text out of whatever shape came back.
+ *
+ * Cloudflare returns `{ response }`, Anthropic a list of content blocks, and
+ * a model behind either can return something unexpected. An empty string says
+ * "nothing usable" rather than letting `undefined` reach the CV.
+ */
+export function extractText(raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  const r = raw as { response?: unknown; result?: { response?: unknown }; content?: { type?: string; text?: string }[] } | null;
+  if (!r) return '';
+  if (typeof r.response === 'string') return r.response.trim();
+  if (typeof r.result?.response === 'string') return r.result.response.trim();
+  if (Array.isArray(r.content)) {
+    return r.content
+      .flatMap((b) => (b?.type === 'text' && typeof b.text === 'string' ? [b.text] : []))
+      .join('')
+      .trim();
+  }
+  return '';
+}
+
+/** Asks Cloudflare's own model. No key, no second account, no egress. */
+export async function callWorkersAi(env: Env, system: string, prompt: string, maxTokens: number): Promise<string> {
+  const out = await env.AI!.run(workersAiModel(env), {
+    messages: [
+      { role: 'system', content: system },
+      { role: 'user', content: prompt },
+    ],
+    max_tokens: maxTokens,
+    // These models can emit their working-out, which is not wanted in a CV.
+    chat_template_kwargs: { enable_thinking: false },
+  });
+  return extractText(out);
 }

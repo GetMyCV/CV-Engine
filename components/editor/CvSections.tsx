@@ -24,7 +24,7 @@ import {
 } from '@/lib/cv-model';
 import { designById } from '@/lib/designs';
 import { ACTION_VERBS } from '@/lib/ats/vocab';
-import { aiEnabled, runAi } from '@/lib/ai/client';
+import { aiInfo, runAi } from '@/lib/ai/client';
 import { improveBulletOffline, summaryOffline } from '@/lib/ai/offline';
 import { cvToPlainText } from '@/lib/export/text';
 import { cx, filled, readImage, uid, wordCount } from '@/lib/utils';
@@ -34,11 +34,21 @@ type Props = { cv: CvData; set: (fn: (cv: CvData) => CvData) => void; project: P
 const locale = (p: Project | null) => (p?.region === 'us' ? 'en-US' : p?.region === 'canada' ? 'en-CA' : 'en-GB');
 
 export function useAiAvailable() {
-  const [on, setOn] = useState(false);
+  return useAiInfo().on;
+}
+
+/**
+ * Whether the AI is on, and what to call it.
+ *
+ * A deployment running on Cloudflare's own models must not have its work
+ * credited to Claude, so every button takes its wording from here.
+ */
+export function useAiInfo(): { on: boolean; label: string } {
+  const [info, setInfo] = useState<{ on: boolean; label: string }>({ on: false, label: 'AI' });
   useEffect(() => {
-    aiEnabled().then(setOn);
+    aiInfo().then((i) => setInfo({ on: i.enabled, label: i.label }));
   }, []);
-  return on;
+  return info;
 }
 
 export function AiButton({ label, onRun, small = true }: { label: string; onRun: () => Promise<void>; small?: boolean }) {
@@ -145,7 +155,7 @@ function aiContext(cv: CvData, project: Props['project']): Record<string, string
 }
 
 export function SummaryEditor({ cv, set, project }: Props) {
-  const ai = useAiAvailable();
+  const { on: ai, label: aiLabel } = useAiInfo();
   const words = wordCount(cv.summary);
   return (
     <div>
@@ -166,6 +176,7 @@ export function SummaryEditor({ cv, set, project }: Props) {
       </div>
       {ai && (
         <AiTextActions
+          label={aiLabel}
           className="mt-2"
           text={cv.summary}
           field="professional summary"
@@ -203,7 +214,7 @@ function VerbHelper({ onPick }: { onPick: (v: string) => void }) {
 }
 
 export function ExperienceEditor({ cv, set, project }: Props) {
-  const ai = useAiAvailable();
+  const { on: ai, label: aiLabel } = useAiInfo();
   const toast = useToast();
   const items = cv.experience;
   const setItems = (experience: CvExperience[]) => set((c) => ({ ...c, experience }));
@@ -248,6 +259,7 @@ export function ExperienceEditor({ cv, set, project }: Props) {
             <BulletList bullets={x.bullets} onChange={(bullets) => up({ bullets })} placeholder="Start with a verb, add a number: “Cut month-end close from 8 to 5 days by…”" />
             {ai && (
               <AiTextActions
+                label={aiLabel}
                 className="mt-2"
                 text={x.bullets.filter(filled).join('\n')}
                 field={`achievements for ${[x.title, x.employer].filter(filled).join(' at ') || 'this role'}`}
@@ -386,7 +398,7 @@ export function LanguagesEditor({ cv, set, project }: Props) {
 
 export function SimpleSections({ k, cv, set, project }: Props & { k: SectionKey }) {
   // Before the switch below: a hook must run in the same order every render.
-  const ai = useAiAvailable();
+  const { on: ai, label: aiLabel } = useAiInfo();
   switch (k) {
     case 'certifications':
       return (
@@ -414,7 +426,7 @@ export function SimpleSections({ k, cv, set, project }: Props & { k: SectionKey 
               <MonthInput label="End" value={x.endDate} onChange={(v) => up({ endDate: v })} />
               <div className="sm:col-span-2">
                 <TextArea className="sm:col-span-2" label="What it does & the result" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
-                {ai && <AiTextActions className="mt-2" text={x.description} field="project description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+                {ai && <AiTextActions label={aiLabel} className="mt-2" text={x.description} field="project description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
               </div>
               <TextInput className="sm:col-span-2" label="Tools / technologies" value={x.tech} onChange={(v) => up({ tech: v })} />
             </div>
@@ -430,7 +442,7 @@ export function SimpleSections({ k, cv, set, project }: Props & { k: SectionKey 
               <MonthInput label="Date" value={x.date} onChange={(v) => up({ date: v })} />
               <div className="sm:col-span-2">
                 <TextArea className="sm:col-span-2" label="Why (one line)" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
-                {ai && <AiTextActions className="mt-2" text={x.description} field="award description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+                {ai && <AiTextActions label={aiLabel} className="mt-2" text={x.description} field="award description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
               </div>
             </div>
           )} />
@@ -463,7 +475,7 @@ export function SimpleSections({ k, cv, set, project }: Props & { k: SectionKey 
               <TextInput label="City" value={x.city} onChange={(v) => up({ city: v })} />
               <div className="sm:col-span-2">
                 <TextArea className="sm:col-span-2" label="Impact" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
-                {ai && <AiTextActions className="mt-2" text={x.description} field="volunteering description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+                {ai && <AiTextActions label={aiLabel} className="mt-2" text={x.description} field="volunteering description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
               </div>
             </div>
           )} />
@@ -525,7 +537,7 @@ export function SimpleSections({ k, cv, set, project }: Props & { k: SectionKey 
                 <TextInput label="Date" value={x.date} onChange={(v) => up({ date: v })} />
                 <div className="sm:col-span-3">
                 <TextArea className="sm:col-span-3" label="Description" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
-                {ai && <AiTextActions className="mt-2" text={x.description} field="section entry" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+                {ai && <AiTextActions label={aiLabel} className="mt-2" text={x.description} field="section entry" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
               </div>
               </div>
             )} />

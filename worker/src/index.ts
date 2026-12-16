@@ -17,11 +17,11 @@
  *   POST /api/ai   run one task
  */
 import { SYSTEM, buildPrompt, type AiTask } from '../../lib/ai/prompts';
-import { allowedOrigin, bearer, cleanInput, isAdminEmail, overLimit, type Env } from './lib';
+import { allowedOrigin, bearer, callWorkersAi, chooseProvider, cleanInput, extractText, isAdminEmail, overLimit, providerLabel, type Env } from './lib';
 
 const TASKS: AiTask[] = ['improve-bullets', 'summary', 'tailor', 'letter', 'linkedin-about', 'linkedin-headline', 'proofread', 'optimize-unit', 'rewrite-text'];
 const MAX_INPUT = 40_000;
-const MODEL = 'claude-opus-5-5';
+const CLAUDE_MODEL = 'claude-opus-5-5';
 
 /* ------------------------------------------------------------------ CORS */
 
@@ -60,7 +60,7 @@ async function whoIs(token: string, env: Env): Promise<Caller | null> {
 
 type Body = { task?: AiTask; input?: Record<string, unknown> };
 
-async function ask(prompt: string, maxTokens: number, env: Env): Promise<{ text: string } | { error: string; status: number }> {
+async function askClaude(prompt: string, maxTokens: number, env: Env): Promise<{ text: string } | { error: string; status: number }> {
   const base = (env.ANTHROPIC_BASE ?? 'https://api.anthropic.com').replace(/\/$/, '');
   const res = await fetch(`${base}/v1/messages`, {
     method: 'POST',
@@ -70,7 +70,7 @@ async function ask(prompt: string, maxTokens: number, env: Env): Promise<{ text:
       'anthropic-version': '2023-06-01',
     },
     body: JSON.stringify({
-      model: MODEL,
+      model: CLAUDE_MODEL,
       max_tokens: maxTokens,
       system: SYSTEM,
       messages: [{ role: 'user', content: prompt }],
@@ -81,14 +81,31 @@ async function ask(prompt: string, maxTokens: number, env: Env): Promise<{ text:
   if (res.status === 401 || res.status === 403) return { error: 'AI is misconfigured (the API key was refused).', status: 500 };
   if (!res.ok) return { error: `AI error (${res.status})`, status: 502 };
 
-  const data = (await res.json().catch(() => null)) as { content?: { type: string; text?: string }[]; stop_reason?: string } | null;
+  const data = (await res.json().catch(() => null)) as { stop_reason?: string } | null;
   if (!data) return { error: 'AI returned something unreadable', status: 502 };
   if (data.stop_reason === 'refusal') return { error: 'The assistant could not help with that text.', status: 422 };
-  const text = (data.content ?? [])
-    .flatMap((b) => (b.type === 'text' && b.text ? [b.text] : []))
-    .join('')
-    .trim();
+  const text = extractText(data);
   return text ? { text } : { error: 'AI returned nothing', status: 502 };
+}
+
+/** Whichever model this deployment has. */
+async function ask(prompt: string, maxTokens: number, env: Env): Promise<{ text: string } | { error: string; status: number }> {
+  if (chooseProvider(env) === 'anthropic') return askClaude(prompt, maxTokens, env);
+  try {
+    const text = await callWorkersAi(env, SYSTEM, prompt, maxTokens);
+    return text ? { text } : { error: 'The model returned nothing. Try again.', status: 502 };
+  } catch (err) {
+    // Say which wall was hit. Out of the daily free Neurons and "this model
+    // needs the paid plan" are the two an admin will actually meet, and both
+    // are fixed in the dashboard rather than in the code.
+    const message = err instanceof Error ? err.message : String(err);
+    if (/5035|paid plan/i.test(message)) {
+      return { error: `That model needs the Workers Paid plan. Change WORKERS_AI_MODEL to one on the free plan, or upgrade.`, status: 402 };
+    }
+    if (/3040|capacity/i.test(message)) return { error: 'Cloudflare is out of capacity for this model — try again shortly.', status: 429 };
+    if (/neuron|limit|quota|429/i.test(message)) return { error: 'The daily free Workers AI allowance is used up. It resets at 00:00 UTC.', status: 429 };
+    return { error: `Workers AI could not be reached (${message.slice(0, 120)})`, status: 502 };
+  }
 }
 
 /* ---------------------------------------------------------------- routes */
@@ -104,12 +121,14 @@ export default {
     // orders Worker: anything else never reaches the key.
     if (origin && !allowedOrigin(origin, env)) return json({ error: 'Origin not allowed' }, { status: 403 }, origin, env);
 
-    const configured = Boolean(env.ANTHROPIC_API_KEY && env.SUPABASE_URL && env.SUPABASE_ANON_KEY);
+    const provider = chooseProvider(env);
+    const configured = provider !== 'none' && Boolean(env.SUPABASE_URL && env.SUPABASE_ANON_KEY);
 
     if (req.method === 'GET') {
       // The app asks this before showing any AI button. It says whether the
       // key is here, not who the caller is — there is nothing secret in that.
-      return json({ enabled: configured }, {}, origin, env);
+      // The app asks before showing any button, and names the model it got.
+      return json({ enabled: configured, provider, label: providerLabel(provider) }, {}, origin, env);
     }
     if (req.method !== 'POST') return json({ error: 'Method not allowed' }, { status: 405 }, origin, env);
     if (!configured) return json({ error: 'not-configured' }, { status: 501 }, origin, env);

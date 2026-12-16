@@ -24,7 +24,10 @@ let client: Anthropic | null = null;
 export const OPTIONS = preflight;
 
 export async function GET(req: Request) {
-  return json(req, { enabled: Boolean(process.env.ANTHROPIC_API_KEY) });
+  // This route only ever speaks to Anthropic; the Worker is the one that
+  // can also use Cloudflare's own models.
+  const enabled = Boolean(process.env.ANTHROPIC_API_KEY);
+  return json(req, { enabled, provider: enabled ? 'anthropic' : 'none', label: 'Claude' });
 }
 
 export async function POST(req: Request) {

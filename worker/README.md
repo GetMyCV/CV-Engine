@@ -1,6 +1,27 @@
 # CV Engine API (Cloudflare Worker)
 
-Claude, for the admin app — and the only place the Anthropic key exists.
+The AI for the admin app. **It runs with no API key at all.**
+
+## Two ways to run it
+
+| | Model | Key needed | Cost |
+|---|---|---|---|
+| **Default** | Cloudflare's own, via the `[ai]` binding | **none** | 10,000 Neurons/day free on the Workers Free plan, then $0.011 per 1,000 |
+| Optional | Claude | `ANTHROPIC_API_KEY` secret | billed by Anthropic |
+
+With no Anthropic key the Worker uses **Workers AI** — Cloudflare's models, called
+through the binding, with no key to create, store or leak. Set
+`ANTHROPIC_API_KEY` later and it switches to Claude on the next request; nothing
+else changes. The app asks which one answered and labels its buttons accordingly,
+so Cloudflare's work is never credited to Claude.
+
+`WORKERS_AI_MODEL` in `wrangler.toml` chooses the model. The default
+(`@cf/google/gemma-4-26b-a4b-it`) is on the free plan. Some models need the
+Workers Paid plan; pick one of those and the Worker says so rather than failing
+blankly.
+
+Be realistic about quality: a small open model summarizes and rephrases well,
+but Claude writes a better CV. Start free, upgrade when it is worth it.
 
 ## Why this exists
 
@@ -33,10 +54,17 @@ is the only thing that can say whether it is genuine.
 ```bash
 cd worker
 npx wrangler login                       # or set CLOUDFLARE_API_TOKEN
-npx wrangler secret put ANTHROPIC_API_KEY
-npx wrangler secret put SUPABASE_URL
+npx wrangler secret put SUPABASE_URL     # who is allowed to use it
 npx wrangler secret put SUPABASE_ANON_KEY
 npx wrangler deploy
+```
+
+That is everything. The AI works from this point, on Cloudflare's models.
+
+To use Claude instead, add one more secret and redeploy:
+
+```bash
+npx wrangler secret put ANTHROPIC_API_KEY
 ```
 
 `wrangler deploy` prints the Worker's URL. Then, in the GitHub repository:
@@ -64,13 +92,18 @@ Edit these in `wrangler.toml` and redeploy:
 ## Local development
 
 ```bash
-npx wrangler dev --var SUPABASE_URL:... --var SUPABASE_ANON_KEY:... --var ANTHROPIC_API_KEY:...
+npx wrangler dev --remote --var SUPABASE_URL:... --var SUPABASE_ANON_KEY:...
 ```
+
+`--remote` is needed for the `[ai]` binding: Cloudflare's models do not run on
+your machine, and `wrangler dev` without it answers *"Binding AI needs to be run
+remotely"*.
 
 `ANTHROPIC_BASE` can point the Worker at a stub instead of the real API; that
 is how `tests/` exercises the refusals without spending anything.
 
 ## Cost
 
-Cloudflare's free tier covers 100,000 requests a day, which is far more than
-this will ever use. The Anthropic usage is billed by Anthropic, per rewrite.
+Cloudflare's free tier covers 100,000 Worker requests a day, and Workers AI adds
+10,000 free Neurons a day, both far more than this will use. Only an Anthropic
+key introduces a bill you have not already got.

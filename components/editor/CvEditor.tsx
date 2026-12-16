@@ -23,7 +23,7 @@ import EditorTopBar from './EditorTopBar';
 import GrammarPanel from './GrammarPanel';
 import DesignPanel from './DesignPanel';
 import { useDocument } from './useDocument';
-import { AiButton, useAiAvailable, EducationEditor, ExperienceEditor, LanguagesEditor, PersonalEditor, SimpleSections, SkillsEditor, SummaryEditor } from './CvSections';
+import { AiButton, useAiAvailable, useAiInfo, EducationEditor, ExperienceEditor, LanguagesEditor, PersonalEditor, SimpleSections, SkillsEditor, SummaryEditor } from './CvSections';
 import AiOptimizeDialog from './AiOptimizeDialog';
 import { applyUnits, optimizableUnits, unitsIn } from '@/lib/ai/optimize';
 
@@ -58,7 +58,7 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
   /** Claude over the whole CV, or over one section; null when the dialog is shut. */
   const [optimizing, setOptimizing] = useState<{ only?: SectionKey } | null>(null);
   // Above the early returns below: hooks must run in the same order every time.
-  const aiOn = useAiAvailable();
+  const { on: aiOn, label: aiLabel } = useAiInfo();
   const aiUnits = useMemo(() => (cv ? optimizableUnits(cv).length : 0), [cv]);
   const grammarCount = useMemo(() => (cv ? cvFields(cv).reduce((n, f) => n + checkText(f.text, { mode: 'cv', locale: region === 'us' ? 'en-US' : region === 'canada' ? 'en-CA' : 'en-GB' }).length, 0) : 0), [cv, region]);
   const onPages = useCallback((n: number) => setPages(n), []);
@@ -131,14 +131,15 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
                 {aiOn ? (
                   aiUnits > 0 && (
                     <button className="btn-secondary w-full justify-center" onClick={() => setOptimizing({})}>
-                      <Icon name="sparkles" className="h-3.5 w-3.5" /> Optimize this CV with Claude ({aiUnits} {aiUnits === 1 ? 'piece' : 'pieces'} of writing)
+                      <Icon name="sparkles" className="h-3.5 w-3.5" /> Optimize this CV with {aiLabel} ({aiUnits} {aiUnits === 1 ? 'piece' : 'pieces'} of writing)
                     </button>
                   )
                 ) : (
                   <p className="rounded-lg bg-slate-100 px-3 py-2 text-[11px] leading-relaxed text-ink-mute">
-                    Claude is switched off for this site. The AI features need this app’s API running on a server with an Anthropic
-                    API key, and <code>NEXT_PUBLIC_API_BASE</code> pointing at it — a static site has nowhere to keep the key. See the
-                    README.
+                    AI is switched off for this site. It needs this app’s API running on a server — the Cloudflare Worker in{' '}
+                    <code>worker/</code> does it with no API key at all, using Cloudflare’s own models — with{' '}
+                    <code>NEXT_PUBLIC_API_BASE</code> pointing at it. A static site has nowhere to keep a credential. See{' '}
+                    <code>worker/README.md</code>.
                   </p>
                 )}
                 <Accordion id="personal" title="Personal details" open={open} setOpen={setOpen} done={Boolean(cv.personal.firstName && cv.personal.email)}>
@@ -163,7 +164,7 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
                       {meta && <p className="mb-3 rounded-lg bg-brand-50/60 px-3 py-2 text-[11px] leading-relaxed text-brand-800">💡 {meta.guidance}</p>}
                       {aiOn && unitsIn(cv, k).length > 0 && (
                         <button className="btn-ghost btn-sm mb-2" onClick={() => setOptimizing({ only: k })}>
-                          <Icon name="sparkles" className="h-3.5 w-3.5" /> Optimize this section with Claude
+                          <Icon name="sparkles" className="h-3.5 w-3.5" /> Optimize this section with {aiLabel}
                         </button>
                       )}
                       {sectionEditor(k)}
@@ -205,11 +206,12 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
           cv={cv}
           project={project}
           only={optimizing.only}
+          label={aiLabel}
           onClose={() => setOptimizing(null)}
           onApply={(accepted) => {
             // One version for the whole batch, so accepting ten rewrites is
             // one step to undo rather than ten.
-            snapshot(optimizing.only ? `Before Claude improved ${sectionTitle(cv, optimizing.only)}` : 'Before Claude optimized the CV');
+            snapshot(optimizing.only ? `Before ${aiLabel} improved ${sectionTitle(cv, optimizing.only)}` : `Before ${aiLabel} optimized the CV`);
             set((c) => applyUnits(c, accepted));
           }}
         />
