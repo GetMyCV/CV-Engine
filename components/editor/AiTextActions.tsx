@@ -21,6 +21,7 @@ export default function AiTextActions({
   field,
   shape = 'prose',
   context,
+  label = 'AI',
   className,
 }: {
   text: string;
@@ -30,6 +31,8 @@ export default function AiTextActions({
   shape?: 'prose' | 'bullets';
   /** The rest of the CV and the job, so an expansion has something true to draw on. */
   context: Record<string, string>;
+  /** What to call the model, so a Workers AI deployment is not credited to Claude. */
+  label?: string;
   className?: string;
 }) {
   const [more, setMore] = useState(false);
@@ -58,7 +61,7 @@ export default function AiTextActions({
       });
       setResult({ action: id, text: cleanResult(raw, shape) });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Claude could not be reached');
+      setError(e instanceof Error ? e.message : `${label} could not be reached`);
     } finally {
       setBusy(null);
     }
@@ -72,7 +75,7 @@ export default function AiTextActions({
     <div className={cx('rounded-xl border border-slate-200 bg-white p-2', className)}>
       <div className="flex flex-wrap items-center gap-1">
         <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-semibold text-ink-mute">
-          <Icon name="sparkles" className="h-3 w-3" /> Claude
+          <Icon name="sparkles" className="h-3 w-3" /> {label}
         </span>
         {shown.map((a) => (
           <button

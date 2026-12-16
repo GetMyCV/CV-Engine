@@ -4,16 +4,32 @@ import type { AiTask } from './prompts';
 import { apiUrl } from '../env';
 import { cloudEnabled } from '../store/config';
 
-let enabled: Promise<boolean> | null = null;
-export function aiEnabled(): Promise<boolean> {
+/** What the API said when asked: whether it can run, and which model answers. */
+export type AiInfo = { enabled: boolean; provider: 'anthropic' | 'workers-ai' | 'none'; label: string };
+
+const OFF: AiInfo = { enabled: false, provider: 'none', label: 'AI' };
+
+let info: Promise<AiInfo> | null = null;
+
+/**
+ * Asked once per page. The label matters: a deployment running on
+ * Cloudflare's own models must not have its work credited to Claude.
+ */
+export function aiInfo(): Promise<AiInfo> {
   const url = apiUrl('/api/ai');
-  if (!url) return Promise.resolve(false);
-  enabled ??= fetch(url)
+  if (!url) return Promise.resolve(OFF);
+  info ??= fetch(url)
     .then((r) => r.json())
-    .then((d: { enabled?: boolean }) => Boolean(d.enabled))
-    .catch(() => false);
-  return enabled;
+    .then((d: Partial<AiInfo>) => ({
+      enabled: Boolean(d.enabled),
+      provider: d.provider ?? (d.enabled ? 'anthropic' : 'none'),
+      label: d.label || (d.enabled ? 'Claude' : 'AI'),
+    }))
+    .catch(() => OFF);
+  return info;
 }
+
+export const aiEnabled = (): Promise<boolean> => aiInfo().then((i) => i.enabled);
 
 /**
  * The signed-in administrator's Supabase session.
