@@ -19,7 +19,7 @@
 import { SYSTEM, buildPrompt, type AiTask } from '../../lib/ai/prompts';
 import { allowedOrigin, bearer, cleanInput, isAdminEmail, overLimit, type Env } from './lib';
 
-const TASKS: AiTask[] = ['improve-bullets', 'summary', 'tailor', 'letter', 'linkedin-about', 'linkedin-headline', 'proofread', 'optimize-unit'];
+const TASKS: AiTask[] = ['improve-bullets', 'summary', 'tailor', 'letter', 'linkedin-about', 'linkedin-headline', 'proofread', 'optimize-unit', 'rewrite-text'];
 const MAX_INPUT = 40_000;
 const MODEL = 'claude-opus-5-5';
 

@@ -36,11 +36,14 @@ async function sessionToken(): Promise<string | null> {
 export async function runAi(task: AiTask, input: Record<string, string>): Promise<string> {
   const url = apiUrl('/api/ai');
   if (!url) throw new Error('AI is not available on this site.');
+  // Send the session when there is one and let the API decide. The Worker
+  // holding the shared key refuses without it; a local server running on the
+  // developer's own key has nobody to authenticate and does not ask. Deciding
+  // here instead would lock local and self-hosted copies out of their own AI.
   const token = await sessionToken();
-  if (!token) throw new Error('Sign in with the cloud workspace to use the AI.');
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({ task, input }),
   });
   const data = (await res.json().catch(() => ({}))) as { text?: string; error?: string };
