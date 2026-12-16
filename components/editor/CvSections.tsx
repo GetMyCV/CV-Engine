@@ -5,6 +5,7 @@ import { MonthInput, Select, TagInput, TextArea, TextInput, Toggle } from '@/com
 import Icon from '@/components/ui/Icon';
 import { useToast } from '@/components/ui/Toast';
 import ListEditor, { BulletList } from './ListEditor';
+import AiTextActions from './AiTextActions';
 import {
   newAward,
   newCertification,
@@ -131,6 +132,18 @@ export function PersonalEditor({ cv, set, project }: Props) {
   );
 }
 
+/** What Claude needs around a field: the rest of the CV, and the job it is for. */
+function aiContext(cv: CvData, project: Props['project']): Record<string, string> {
+  return {
+    cv: cvToPlainText(cv),
+    targetRole: project?.targetRole ?? '',
+    company: project?.company ?? '',
+    jobDescription: project?.jobDescription ?? '',
+    region: project?.region ?? '',
+    locale: locale(project),
+  };
+}
+
 export function SummaryEditor({ cv, set, project }: Props) {
   const ai = useAiAvailable();
   const words = wordCount(cv.summary);
@@ -151,6 +164,15 @@ export function SummaryEditor({ cv, set, project }: Props) {
           />
         </div>
       </div>
+      {ai && (
+        <AiTextActions
+          className="mt-2"
+          text={cv.summary}
+          field="professional summary"
+          context={aiContext(cv, project)}
+          onReplace={(next) => set((c) => ({ ...c, summary: next }))}
+        />
+      )}
     </div>
   );
 }
@@ -224,6 +246,16 @@ export function ExperienceEditor({ cv, set, project }: Props) {
               />
             </div>
             <BulletList bullets={x.bullets} onChange={(bullets) => up({ bullets })} placeholder="Start with a verb, add a number: “Cut month-end close from 8 to 5 days by…”" />
+            {ai && (
+              <AiTextActions
+                className="mt-2"
+                text={x.bullets.filter(filled).join('\n')}
+                field={`achievements for ${[x.title, x.employer].filter(filled).join(' at ') || 'this role'}`}
+                shape="bullets"
+                context={aiContext(cv, project)}
+                onReplace={(v) => up({ bullets: v.split('\n').map((l) => l.trim()).filter(Boolean) })}
+              />
+            )}
             <div className="mt-2">
               <VerbHelper onPick={(v) => navigator.clipboard?.writeText(v).then(() => toast(`Copied “${v}”`))} />
             </div>
@@ -352,7 +384,9 @@ export function LanguagesEditor({ cv, set, project }: Props) {
   );
 }
 
-export function SimpleSections({ k, cv, set }: Props & { k: SectionKey }) {
+export function SimpleSections({ k, cv, set, project }: Props & { k: SectionKey }) {
+  // Before the switch below: a hook must run in the same order every render.
+  const ai = useAiAvailable();
   switch (k) {
     case 'certifications':
       return (
@@ -378,7 +412,10 @@ export function SimpleSections({ k, cv, set }: Props & { k: SectionKey }) {
               <TextInput className="sm:col-span-2" label="Link" value={x.url} onChange={(v) => up({ url: v })} placeholder="github.com/… or live demo" />
               <MonthInput label="Start" value={x.startDate} onChange={(v) => up({ startDate: v })} />
               <MonthInput label="End" value={x.endDate} onChange={(v) => up({ endDate: v })} />
-              <TextArea className="sm:col-span-2" label="What it does & the result" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
+              <div className="sm:col-span-2">
+                <TextArea className="sm:col-span-2" label="What it does & the result" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
+                {ai && <AiTextActions className="mt-2" text={x.description} field="project description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+              </div>
               <TextInput className="sm:col-span-2" label="Tools / technologies" value={x.tech} onChange={(v) => up({ tech: v })} />
             </div>
           )} />
@@ -391,7 +428,10 @@ export function SimpleSections({ k, cv, set }: Props & { k: SectionKey }) {
               <TextInput label="Award" value={x.title} onChange={(v) => up({ title: v })} />
               <TextInput label="Awarded by" value={x.issuer} onChange={(v) => up({ issuer: v })} />
               <MonthInput label="Date" value={x.date} onChange={(v) => up({ date: v })} />
-              <TextArea className="sm:col-span-2" label="Why (one line)" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
+              <div className="sm:col-span-2">
+                <TextArea className="sm:col-span-2" label="Why (one line)" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
+                {ai && <AiTextActions className="mt-2" text={x.description} field="award description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+              </div>
             </div>
           )} />
       );
@@ -421,7 +461,10 @@ export function SimpleSections({ k, cv, set }: Props & { k: SectionKey }) {
                 <Toggle className="mt-1.5" label="Ongoing" checked={x.current} onChange={(v) => up({ current: v })} />
               </div>
               <TextInput label="City" value={x.city} onChange={(v) => up({ city: v })} />
-              <TextArea className="sm:col-span-2" label="Impact" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
+              <div className="sm:col-span-2">
+                <TextArea className="sm:col-span-2" label="Impact" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
+                {ai && <AiTextActions className="mt-2" text={x.description} field="volunteering description" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+              </div>
             </div>
           )} />
       );
@@ -480,7 +523,10 @@ export function SimpleSections({ k, cv, set }: Props & { k: SectionKey }) {
                 <TextInput label="Title" value={x.title} onChange={(v) => up({ title: v })} />
                 <TextInput label="Subtitle / organisation" value={x.subtitle} onChange={(v) => up({ subtitle: v })} />
                 <TextInput label="Date" value={x.date} onChange={(v) => up({ date: v })} />
+                <div className="sm:col-span-3">
                 <TextArea className="sm:col-span-3" label="Description" value={x.description} onChange={(v) => up({ description: v })} rows={2} />
+                {ai && <AiTextActions className="mt-2" text={x.description} field="section entry" context={aiContext(cv, project)} onReplace={(v) => up({ description: v })} />}
+              </div>
               </div>
             )} />
         </div>

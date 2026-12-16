@@ -2,7 +2,7 @@
  * Prompts for the AI writing assistant. Each task returns plain text so the
  * editor can drop it straight into a field.
  */
-export type AiTask = 'improve-bullets' | 'summary' | 'tailor' | 'letter' | 'linkedin-about' | 'linkedin-headline' | 'proofread' | 'optimize-unit';
+export type AiTask = 'improve-bullets' | 'summary' | 'tailor' | 'letter' | 'linkedin-about' | 'linkedin-headline' | 'proofread' | 'optimize-unit' | 'rewrite-text';
 
 export const SYSTEM = `You are an expert CV writer, recruiter and career coach who writes for applicant tracking systems (ATS) and human recruiters.
 Rules you always follow:
@@ -57,6 +57,26 @@ export function buildPrompt(task: AiTask, i: Input): { prompt: string; maxTokens
         maxTokens: 600,
         prompt: `${ctx}\n\nWrite 5 alternative LinkedIn headlines (each under 220 characters) that are keyword-rich for recruiter search. Use formats like "Role | Specialism | Proof". One per line, no numbering.`,
       };
+    case 'rewrite-text': {
+      // One named change to one field, asked for by someone who has read it.
+      // Expanding is the dangerous one: told to make something longer, a model
+      // will invent an employer or a number unless it is given the rest of the
+      // CV to draw on and told plainly that it may use nothing else.
+      const how: Record<string, string> = {
+        shorten: 'Say the same thing in fewer words. Cut repetition, filler and anything the rest of the CV already says. Drop no fact that matters.',
+        expand: 'Give it more depth, using ONLY what the CV above already contains — other roles, skills, results. Invent nothing: no employer, date, title, technology or number that is not already there. Where a number would make it land and none is given, write a placeholder such as [X%].',
+        rephrase: 'Say it differently, at about the same length. Keep every fact and the same emphasis.',
+        impact: 'Lead with outcomes rather than duties: what changed, for whom, by how much. Keep every fact, and use a placeholder such as [X%] where a number is missing.',
+        formal: 'Raise the register: measured, conservative wording for law, finance or the public sector. No contractions, no slang, no exclamation.',
+        plain: 'Make it plainer: shorter sentences, everyday words, no jargon a non-specialist would miss. Keep every fact.',
+        custom: i.instruction ?? '',
+      };
+      const target = i.targetWords && Number(i.targetWords) > 0 ? `\nAim for about ${i.targetWords} words.` : '';
+      return {
+        maxTokens: 1500,
+        prompt: `${ctx}\n\n${i.field ? `This is the ${i.field} of a CV.\n` : ''}<text>\n${i.text}\n</text>\n\n${how[i.action ?? 'rephrase'] ?? how.rephrase}${target}\n\nRules that hold whatever was asked:\n- Keep every fact. Never change or add an employer, institution, date, title, number or technology.\n- Keep the implied first person of a CV (no "I", no "my").\n${i.shape === 'bullets' ? '- Return one bullet per line, with no bullet characters.' : '- Return prose, with no heading and no bullet points.'}\n\nReturn only the rewritten text.`,
+      };
+    }
     case 'optimize-unit':
       // One piece of writing from anywhere in the CV. The facts around it are
       // given as context and marked as not to be changed, because a model that
