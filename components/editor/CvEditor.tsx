@@ -3,16 +3,17 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import type { CvData, Project, SectionKey } from '@/lib/types';
 import type { Repo } from '@/lib/store';
-import { normalizeCv, sectionTitle, sectionMeta, fullName, sectionHasContent } from '@/lib/cv-model';
+import { normalizeCv, sectionTitle, sectionMeta, sectionHasContent } from '@/lib/cv-model';
 import { analyzeCv } from '@/lib/ats';
 import { cvFields } from '@/lib/grammar/fields';
 import { checkText } from '@/lib/grammar';
 import { cvToPlainText } from '@/lib/export/text';
 import { toJsonResume } from '@/lib/export/jsonresume';
 import { toDocumentFile } from '@/lib/export/document';
+import { baseName, cvWho } from '@/lib/export/bundle';
 import { runAi } from '@/lib/ai/client';
 import { extractKeywords } from '@/lib/ats/keywords';
-import { cx, debounce, downloadBlob, slug, uid } from '@/lib/utils';
+import { cx, debounce, downloadBlob, uid } from '@/lib/utils';
 import CvRenderer, { PAGE } from '@/components/cv/CvRenderer';
 import ScaledSheet from '@/components/ScaledSheet';
 import { usePrint } from '@/components/PrintPortal';
@@ -67,7 +68,10 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
   if (doc === null || !cv) return <p className="p-8 text-sm">This CV could not be found.</p>;
 
   const page = PAGE[cv.design.pageSize];
-  const fileBase = `${slug(fullName(cv.personal) || 'CV')}-CV${project?.targetRole ? `-${slug(project.targetRole)}` : ''}`;
+  // The same rule the ZIP and the project page use, so a CV downloaded here
+  // and the same CV in a bundle arrive under one name. Built from the live
+  // CV, not the saved record, so a name edited a moment ago is in the file.
+  const fileBase = baseName(cvWho(cv, project ?? null), doc.title);
 
   const jumpTo = (target: string) => {
     if (target === 'design') return setTab('design');

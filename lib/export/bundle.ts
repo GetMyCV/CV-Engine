@@ -3,9 +3,9 @@
  *
  * The admin picks, per document, which formats to include; this works out what
  * each file will be called, builds them, and packs them. Every file is named
- * after the person and the job it is aimed at — <FirstName><LastName>-<Job
- * Position>.<ext> — because that is the name a recruiter sees attached to an
- * email, and "CV (3).docx" is not it.
+ * after the person, what it is and the job it is aimed at —
+ * <FirstName><LastName>-CV-<Job Position>.<ext> — because that is the name a
+ * recruiter sees attached to an email, and "CV (3).docx" is not it.
  *
  * PDF is deliberately missing: a PDF is produced by the browser's print
  * window, which hands the file to the person, never to the page, so there is
@@ -88,35 +88,76 @@ export const fileSafe = (text: string) => {
     .replace(/[-.,]+$/g, '');
 };
 
-type Who = { person: string; position: string };
+type Who = { person: string; position: string; kind: DocKind };
+
+/**
+ * The word that says what the document is, for the middle of a filename.
+ *
+ * `DOC_KINDS[].short` is written for screen labels ("Cover letter"), and a
+ * filename wants every word capitalised, so the words live here instead.
+ */
+const KIND_WORD: Record<DocKind, string> = {
+  cv: 'CV',
+  cover: 'Cover-Letter',
+  motivation: 'Motivation-Letter',
+  sop: 'SOP',
+  linkedin: 'LinkedIn',
+};
+
+/**
+ * The job a document is aimed at.
+ *
+ * The document's own headline wins, as asked: it is written on the page the
+ * recruiter opens, so the filename matches what they then read. The project's
+ * Target Job Position is the fallback, for a document whose headline is still
+ * empty.
+ */
+const positionFor = (project: Project | null, headline: string | undefined) =>
+  headline?.trim() || project?.targetRole?.trim() || '';
+
+/** The person and job behind a CV, taken from the CV itself. */
+export const cvWho = (cv: CvData, project: Project | null): Who => ({
+  person: fullName(cv.personal),
+  position: positionFor(project, cv.personal.headline),
+  kind: 'cv',
+});
+
+/** The person and job behind a letter. */
+export const letterWho = (letter: LetterData, project: Project | null, kind: DocKind): Who => ({
+  person: letter.sender?.name ?? '',
+  position: positionFor(project, letter.sender?.headline),
+  kind,
+});
 
 /** The person and the job a document is aimed at, with sensible fallbacks. */
 export function whoFor(doc: DocumentRecord, project: Project | null): Who {
-  const role = project?.targetRole?.trim() ?? '';
-  if (doc.kind === 'cv') {
-    const cv = normalizeCv(doc.data as Partial<CvData>);
-    return { person: fullName(cv.personal), position: cv.personal.headline?.trim() || role };
-  }
+  if (doc.kind === 'cv') return cvWho(normalizeCv(doc.data as Partial<CvData>), project);
   if (doc.kind === 'linkedin') {
     const d = doc.data as LinkedInData;
-    return { person: d.banner?.name ?? '', position: (d.headline || d.banner?.headline || '').trim() || role };
+    return { person: d.banner?.name ?? '', position: positionFor(project, d.headline || d.banner?.headline), kind: 'linkedin' };
   }
-  const l = doc.data as LetterData;
-  return { person: l.sender?.name ?? '', position: l.sender?.headline?.trim() || role };
+  return letterWho(doc.data as LetterData, project, doc.kind);
 }
 
 /**
- * <FirstName><LastName>-<Job Position>, with no extension. The names run
+ * <FirstName><LastName>-<CV>-<Job Position>, with no extension. The names run
  * together, as asked; the job position keeps its words, joined by hyphens.
  * Anything missing is simply left out rather than leaving a stray hyphen.
+ *
+ * The kind sits in the middle because a single download has no folder around
+ * it to say what it is: a recruiter receiving two attachments named only after
+ * the person and the job cannot tell the CV from the letter, and the second
+ * one to be saved would land as "(1)".
  */
 export function baseName(who: Who, fallback: string): string {
   const person = fileSafe(who.person).replace(/-/g, '');
   // A headline is often "Senior Data Analyst | SQL, Python | 8+ years". Only
   // the job in front of the first separator belongs in a filename.
   const position = fileSafe(who.position.split(/[|·•–—]/)[0] ?? '');
-  const name = [person, position].filter(Boolean).join('-');
-  return name || fileSafe(fallback) || 'document';
+  // The kind alone says nothing about whose document it is, so a document with
+  // neither a name nor a job is named after its title rather than called "CV".
+  if (!person && !position) return fileSafe(fallback) || KIND_WORD[who.kind] || 'document';
+  return [person, KIND_WORD[who.kind], position].filter(Boolean).join('-');
 }
 
 /** The folder a kind's files go in, when folders are switched on. */
