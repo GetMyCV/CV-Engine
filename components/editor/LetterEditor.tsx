@@ -1,7 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CvData, DocumentRecord, LetterBlock, LetterCompose, LetterData } from '@/lib/types';
-import { DOC_KINDS } from '@/lib/types';
 import type { Repo } from '@/lib/store';
 import { letterFields } from '@/lib/grammar/fields';
 import { checkText } from '@/lib/grammar';
@@ -11,8 +10,9 @@ import { DESIGN_COUNT, FONTS, PALETTES, designById } from '@/lib/designs';
 import { normalizeCv, sampleCv } from '@/lib/cv-model';
 import { cvToPlainText } from '@/lib/export/text';
 import { runAi } from '@/lib/ai/client';
-import { cx, downloadBlob, slug, uid, wordCount } from '@/lib/utils';
+import { cx, downloadBlob, uid, wordCount } from '@/lib/utils';
 import { toDocumentFile } from '@/lib/export/document';
+import { baseName, letterWho } from '@/lib/export/bundle';
 import { applyComposition, composeLetter, defaultCompose } from '@/lib/letters/compose';
 import { onChange as onStoreChange } from '@/lib/store/events';
 import ComposerPanel from '@/components/letters/ComposerPanel';
@@ -92,8 +92,7 @@ export default function LetterEditor({ repo, docId }: { repo: Repo; docId: strin
   if (doc === undefined) return <p className="p-8 animate-pulse text-sm text-ink-mute">Loading…</p>;
   if (doc === null || !l) return <p className="p-8 text-sm">This document could not be found.</p>;
   const page = PAGE[l.design.pageSize];
-  const label = DOC_KINDS.find((k) => k.id === kind)?.label ?? 'Letter';
-  const fileBase = `${slug(l.sender.name || 'Letter')}-${slug(label)}${project?.company ? `-${slug(project.company)}` : ''}`;
+  const fileBase = baseName(letterWho(l, project ?? null, kind), doc.title);
   const region = project?.region ?? 'international';
   const locale = region === 'us' ? 'en-US' : region === 'canada' ? 'en-CA' : 'en-GB';
 

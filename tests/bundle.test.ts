@@ -9,13 +9,15 @@ import {
   baseName,
   buildBundle,
   bundleFileName,
+  cvWho,
   fileNames,
   fileSafe,
   formatsFor,
+  letterWho,
   unavailableReason,
   whoFor,
 } from '../lib/export/bundle';
-import { emptyCv } from '../lib/cv-model';
+import { emptyCv, normalizeCv } from '../lib/cv-model';
 import type { CvData, DocumentRecord, LetterData, Project } from '../lib/types';
 
 /**
@@ -104,17 +106,59 @@ async function unzip(blob: Blob): Promise<Record<string, string>> {
   return JSON.parse(execFileSync('python3', ['-I', '-c', script, path], { encoding: 'utf8' }));
 }
 
-test('a file is named <FirstName><LastName>-<Job Position>', () => {
-  assert.equal(baseName(whoFor(cvDoc(), project), 'x'), 'AyeshaSenevirathne-Data-Analyst');
+test('a file is named <FirstName><LastName>-<Kind>-<Job Position>', () => {
+  assert.equal(baseName(whoFor(cvDoc(), project), 'x'), 'AyeshaSenevirathne-CV-Data-Analyst');
   // The job comes from that document's own headline, not the project's role.
-  assert.equal(baseName(whoFor(cvDoc({ headline: 'Lead BI Engineer' }), project), 'x'), 'AyeshaSenevirathne-Lead-BI-Engineer');
+  assert.equal(baseName(whoFor(cvDoc({ headline: 'Lead BI Engineer' }), project), 'x'), 'AyeshaSenevirathne-CV-Lead-BI-Engineer');
   // With no headline it falls back to the project's target role.
-  assert.equal(baseName(whoFor(cvDoc({ headline: '' }), project), 'x'), 'AyeshaSenevirathne-Senior-Data-Analyst');
-  assert.equal(baseName(whoFor(letterDoc(), project), 'x'), 'AyeshaSenevirathne-Data-Analyst');
+  assert.equal(baseName(whoFor(cvDoc({ headline: '' }), project), 'x'), 'AyeshaSenevirathne-CV-Senior-Data-Analyst');
+  assert.equal(baseName(whoFor(letterDoc(), project), 'x'), 'AyeshaSenevirathne-Cover-Letter-Data-Analyst');
   // A LinkedIn headline reads "Role | skills | years"; only the role in front
   // of the first separator belongs in a filename.
-  assert.equal(baseName(whoFor(linkedInDoc(), project), 'x'), 'AyeshaSenevirathne-Data-Analyst');
-  assert.equal(baseName({ person: 'Nimal Perera', position: 'QA Lead · Automation · 6 yrs' }, 'x'), 'NimalPerera-QA-Lead');
+  assert.equal(baseName(whoFor(linkedInDoc(), project), 'x'), 'AyeshaSenevirathne-LinkedIn-Data-Analyst');
+  assert.equal(baseName({ person: 'Nimal Perera', position: 'QA Lead · Automation · 6 yrs', kind: 'cv' }, 'x'), 'NimalPerera-CV-QA-Lead');
+});
+
+test('the kind in the middle keeps a CV and its letter apart', () => {
+  // The whole point of the middle word: these two are downloaded one after the
+  // other into the same folder, and without it the second lands as "(1)".
+  const cv = baseName(whoFor(cvDoc(), project), 'x');
+  const letter = baseName(whoFor(letterDoc(), project), 'x');
+  assert.notEqual(cv, letter);
+  assert.match(cv, /-CV-/);
+  assert.match(letter, /-Cover-Letter-/);
+});
+
+test('every kind has a filename word, capitalised', () => {
+  const words = (['cv', 'cover', 'motivation', 'sop', 'linkedin'] as const).map((kind) =>
+    baseName({ person: 'Nimal Perera', position: 'QA Lead', kind }, 'x'),
+  );
+  assert.deepEqual(words, [
+    'NimalPerera-CV-QA-Lead',
+    'NimalPerera-Cover-Letter-QA-Lead',
+    'NimalPerera-Motivation-Letter-QA-Lead',
+    'NimalPerera-SOP-QA-Lead',
+    'NimalPerera-LinkedIn-QA-Lead',
+  ]);
+  // `DOC_KINDS[].short` is sentence case for the screen ("Cover letter"); a
+  // filename wants every word capitalised, so it must not be reused here.
+  for (const word of words) assert.doesNotMatch(word, /-[A-Z][a-z]+-letter-/);
+});
+
+test('the editor names a CV exactly as the ZIP would', () => {
+  // The two used to disagree — the editor produced a lowercased slug — so the
+  // same CV arrived under two different names depending on the button pressed.
+  const doc = cvDoc();
+  const cv = normalizeCv(doc.data as Partial<CvData>);
+  assert.equal(baseName(cvWho(cv, project), doc.title), baseName(whoFor(doc, project), doc.title));
+  assert.equal(baseName(letterWho(letterDoc().data as LetterData, project, 'cover'), 'x'), baseName(whoFor(letterDoc(), project), 'x'));
+});
+
+test('a project with no target position still names the file', () => {
+  const none = { ...project, targetRole: '' } as Project;
+  assert.equal(baseName(whoFor(cvDoc(), none), 'x'), 'AyeshaSenevirathne-CV-Data-Analyst');
+  // Neither a headline nor a target role leaves the person and the kind.
+  assert.equal(baseName(whoFor(cvDoc({ headline: '' }), none), 'x'), 'AyeshaSenevirathne-CV');
 });
 
 test('a name the browser would throw away is folded to ASCII', () => {
@@ -128,7 +172,7 @@ test('a name the browser would throw away is folded to ASCII', () => {
   assert.equal(fileSafe('Zoë Müller-Nilsson'), 'Zoe-Muller-Nilsson');
   // A script with no ASCII form leaves nothing, and the caller falls back.
   assert.equal(fileSafe('අයේෂා'), '');
-  assert.equal(baseName({ person: 'අයේෂා', position: 'විශ්ලේෂක' }, 'Client CV'), 'Client-CV');
+  assert.equal(baseName({ person: 'අයේෂා', position: 'විශ්ලේෂක' , kind: 'cv' }, 'Client CV'), 'Client-CV');
   assert.equal(bundleFileName({ name: 'Ayesha — Data Analyst' } as Project), 'Ayesha-Data-Analyst-documents.zip');
 });
 
@@ -137,9 +181,12 @@ test('a name a file system would reject is cleaned up', () => {
   assert.equal(fileSafe('  spaced   out  '), 'spaced-out');
   assert.equal(fileSafe('...trimmed...'), 'trimmed');
   assert.equal(fileSafe(''), '');
-  // Nothing usable at all still produces a filename rather than ".docx".
-  assert.equal(baseName({ person: '', position: '' }, 'Untitled document'), 'Untitled-document');
-  assert.equal(baseName({ person: '', position: '' }, ''), 'document');
+  // Nothing usable at all still produces a filename rather than ".docx". With
+  // no title either, the kind is a better last resort than "document": the
+  // person opening "CV.docx" at least knows what they have.
+  assert.equal(baseName({ person: '', position: '', kind: 'cv' }, 'Untitled document'), 'Untitled-document');
+  assert.equal(baseName({ person: '', position: '', kind: 'cv' }, ''), 'CV');
+  assert.equal(baseName({ person: '', position: '', kind: 'cover' }, ''), 'Cover-Letter');
 });
 
 test('each kind offers only the formats it has', () => {
@@ -157,10 +204,10 @@ test('each kind offers only the formats it has', () => {
 });
 
 test('file names carry the folder and the extension', () => {
-  assert.deepEqual(fileNames(cvDoc(), project, 'docx', true), ['CV/AyeshaSenevirathne-Data-Analyst.docx']);
-  assert.deepEqual(fileNames(cvDoc(), project, 'docx', false), ['AyeshaSenevirathne-Data-Analyst.docx']);
-  assert.deepEqual(fileNames(cvDoc(), project, 'json', false), ['AyeshaSenevirathne-Data-Analyst.cv-engine.json']);
-  assert.deepEqual(fileNames(letterDoc(), project, 'txt', true), ['Cover-letter/AyeshaSenevirathne-Data-Analyst.txt']);
+  assert.deepEqual(fileNames(cvDoc(), project, 'docx', true), ['CV/AyeshaSenevirathne-CV-Data-Analyst.docx']);
+  assert.deepEqual(fileNames(cvDoc(), project, 'docx', false), ['AyeshaSenevirathne-CV-Data-Analyst.docx']);
+  assert.deepEqual(fileNames(cvDoc(), project, 'json', false), ['AyeshaSenevirathne-CV-Data-Analyst.cv-engine.json']);
+  assert.deepEqual(fileNames(letterDoc(), project, 'txt', true), ['Cover-letter/AyeshaSenevirathne-Cover-Letter-Data-Analyst.txt']);
   assert.equal(fileNames(linkedInDoc(), project, 'images', false).length, 3);
 });
 
@@ -169,17 +216,17 @@ test('the ZIP holds exactly what was ticked, correctly named', async () => {
   const { blob, names, skipped } = await buildBundle(docs, project, { d1: ['docx', 'txt', 'json', 'pdf'], d2: ['txt'] }, true);
   assert.deepEqual(skipped, [], 'nothing was dropped');
   assert.deepEqual(names.sort(), [
-    'CV/AyeshaSenevirathne-Data-Analyst.cv-engine.json',
-    'CV/AyeshaSenevirathne-Data-Analyst.docx',
-    'CV/AyeshaSenevirathne-Data-Analyst.txt',
-    'Cover-letter/AyeshaSenevirathne-Data-Analyst.txt',
+    'CV/AyeshaSenevirathne-CV-Data-Analyst.cv-engine.json',
+    'CV/AyeshaSenevirathne-CV-Data-Analyst.docx',
+    'CV/AyeshaSenevirathne-CV-Data-Analyst.txt',
+    'Cover-letter/AyeshaSenevirathne-Cover-Letter-Data-Analyst.txt',
   ]);
 
   const out = await unzip(blob);
   assert.deepEqual(Object.keys(out).sort(), names.sort());
-  assert.match(out['CV/AyeshaSenevirathne-Data-Analyst.txt']!, /AYESHA SENEVIRATHNE|Ayesha/i, 'the text file holds the CV');
-  assert.match(out['CV/AyeshaSenevirathne-Data-Analyst.docx']!, /^PK/, 'the Word file is a real .docx');
-  assert.match(out['CV/AyeshaSenevirathne-Data-Analyst.cv-engine.json']!, /^\{/);
+  assert.match(out['CV/AyeshaSenevirathne-CV-Data-Analyst.txt']!, /AYESHA SENEVIRATHNE|Ayesha/i, 'the text file holds the CV');
+  assert.match(out['CV/AyeshaSenevirathne-CV-Data-Analyst.docx']!, /^PK/, 'the Word file is a real .docx');
+  assert.match(out['CV/AyeshaSenevirathne-CV-Data-Analyst.cv-engine.json']!, /^\{/);
 });
 
 test('a PDF is never put in the archive', async () => {
@@ -191,9 +238,9 @@ test('two documents that would share a name are kept apart', async () => {
   // Same person, same headline, both CVs: the folder cannot separate them, so
   // the archive numbers the second rather than overwriting the first.
   const { names } = await buildBundle([cvDoc({}, 'a'), cvDoc({}, 'b')], project, { a: ['txt'], b: ['txt'] }, true);
-  assert.deepEqual(names, ['CV/AyeshaSenevirathne-Data-Analyst.txt', 'CV/AyeshaSenevirathne-Data-Analyst.txt']);
+  assert.deepEqual(names, ['CV/AyeshaSenevirathne-CV-Data-Analyst.txt', 'CV/AyeshaSenevirathne-CV-Data-Analyst.txt']);
   const out = await unzip((await buildBundle([cvDoc({}, 'a'), cvDoc({}, 'b')], project, { a: ['txt'], b: ['txt'] }, true)).blob);
-  assert.deepEqual(Object.keys(out).sort(), ['CV/AyeshaSenevirathne-Data-Analyst (2).txt', 'CV/AyeshaSenevirathne-Data-Analyst.txt']);
+  assert.deepEqual(Object.keys(out).sort(), ['CV/AyeshaSenevirathne-CV-Data-Analyst (2).txt', 'CV/AyeshaSenevirathne-CV-Data-Analyst.txt']);
 });
 
 test('a LinkedIn kit gives text and JSON outside a browser, and says so for images', async () => {
