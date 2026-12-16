@@ -53,33 +53,33 @@ is the only thing that can say whether it is genuine.
 
 ```bash
 cd worker
-npx wrangler login                       # or set CLOUDFLARE_API_TOKEN
-npx wrangler secret put SUPABASE_URL     # who is allowed to use it
-npx wrangler secret put SUPABASE_ANON_KEY
+npx wrangler login     # opens your browser; or set CLOUDFLARE_API_TOKEN
 npx wrangler deploy
 ```
 
-That is everything. The AI works from this point, on Cloudflare's models.
+That is the whole deployment. There is no API key to create: the AI runs on
+Cloudflare's own models, and the two Supabase values are the public ones in
+`wrangler.toml` that the browser already downloads.
 
-To use Claude instead, add one more secret and redeploy:
+`wrangler deploy` prints the Worker's URL. Put it in `DEFAULT_API_BASE` in
+`lib/env.ts` — a one-line commit — and the next Pages build points the app at
+it. (A `NEXT_PUBLIC_API_BASE` repository variable still overrides it if you
+prefer settings to commits.)
+
+### Letting GitHub deploy it instead
+
+Add **one** repository secret, `CLOUDFLARE_API_TOKEN` (Cloudflare → My Profile
+→ API Tokens → *Create Token* → **Edit Cloudflare Workers**), plus
+`CLOUDFLARE_ACCOUNT_ID`. The deploy workflow runs itself whenever `worker/`
+changes, and skips silently while the token is absent.
+
+### Using Claude instead of Cloudflare's models
 
 ```bash
 npx wrangler secret put ANTHROPIC_API_KEY
 ```
 
-`wrangler deploy` prints the Worker's URL. Then, in the GitHub repository:
-
-- **Settings → Secrets and variables → Actions → Secrets**
-  - `CLOUDFLARE_API_TOKEN` — lets Actions redeploy this Worker
-  - `CLOUDFLARE_ACCOUNT_ID`
-- **… → Variables**
-  - `NEXT_PUBLIC_API_BASE` — the Worker's URL, e.g. `https://cv-engine-api.<you>.workers.dev`
-  - `WORKER_ENABLED` — `1`, so the deploy workflow runs
-
-The next Pages deploy points the app at the Worker and the AI buttons appear.
-`NEXT_PUBLIC_API_BASE` is a *variable*, not a secret, because it is a public
-URL that ends up in the bundle either way — unlike the keys above, which never
-leave Cloudflare.
+The next request uses Claude, and the app relabels its buttons to match.
 
 ## Non-secret settings
 

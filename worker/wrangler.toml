@@ -6,10 +6,12 @@
 # the browser only ever talks to this Worker.
 #
 # Deploying:
-#   npx wrangler secret put ANTHROPIC_API_KEY     # never in the repo
-#   npx wrangler secret put SUPABASE_URL
-#   npx wrangler secret put SUPABASE_ANON_KEY
 #   npx wrangler deploy
+#
+# That is all. The AI runs on Cloudflare's own models, which need no key, and
+# the two Supabase values below are the public ones the browser already holds.
+# To use Claude instead, add the one real secret and redeploy:
+#   npx wrangler secret put ANTHROPIC_API_KEY     # never in the repo
 # or let .github/workflows/deploy-worker.yml do it, with CLOUDFLARE_API_TOKEN
 # as a repository secret.
 name = "cv-engine-api"
@@ -28,3 +30,19 @@ ADMIN_EMAILS = "inbox.ashen@gmail.com"
 # Which Cloudflare model to use. Any from the Workers AI catalogue that your
 # plan allows; the default is on the free plan.
 WORKERS_AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+
+# Supabase, used only to ask "is this caller a signed-in administrator?".
+#
+# Both are public by design and the browser already downloads them from
+# getmycv.github.io — publishing them here adds no exposure, and keeping them
+# as config rather than secrets is what makes `wrangler deploy` the only
+# command needed. Row Level Security in the database is what actually protects
+# the data.
+#
+# The database password and the secret/service-role key are a different matter
+# and must NEVER appear here. If either is ever needed, it goes in with
+# `wrangler secret put`.
+#
+# Setting them with `wrangler secret put` still works and takes precedence.
+SUPABASE_URL = "https://nzzuotbagzccwvwjncvt.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_AipuJ_2zqTtpxli3tNSb7g_9cMxBq4n"

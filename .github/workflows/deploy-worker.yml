@@ -28,9 +28,9 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    # Without the token there is nothing to deploy to, so the job is skipped
-    # rather than failing every push for a repo that has not set it up yet.
-    if: ${{ vars.WORKER_ENABLED == '1' }}
+    # The token is the whole prerequisite, so it is also the switch: no token,
+    # nothing to deploy to, job skipped. One less setting to remember.
+    if: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
