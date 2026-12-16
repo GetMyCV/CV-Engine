@@ -18,7 +18,7 @@ const STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
  *
  * Empty means there is no API, and every AI feature stays off.
  */
-const DEFAULT_API_BASE = '';
+const DEFAULT_API_BASE = 'https://cv-engine-api.inbox-ashen.workers.dev';
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || DEFAULT_API_BASE).replace(/\/$/, '');
 
