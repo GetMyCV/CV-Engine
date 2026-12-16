@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import { API_ORIGIN } from '@/lib/env';
 import { GOOGLE_FONTS_HREF } from '@/lib/designs';
 import { AuthProvider } from '@/components/AuthProvider';
 import { ToastProvider } from '@/components/ui/Toast';
@@ -35,7 +36,10 @@ const CONNECT = [
   "'self'",
   process.env.NEXT_PUBLIC_SUPABASE_URL,
   process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/^https:/, 'wss:'),
-  process.env.NEXT_PUBLIC_API_BASE,
+  // Whatever the app will actually fetch — see lib/env.ts. Reading the
+  // environment variable here instead once left the deployed API out of the
+  // policy, and the browser refused every call to it.
+  API_ORIGIN,
   'https://api.web3forms.com',
 ]
   .filter(Boolean)

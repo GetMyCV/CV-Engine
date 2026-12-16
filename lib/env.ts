@@ -20,7 +20,17 @@ const STATIC = process.env.NEXT_PUBLIC_STATIC_EXPORT === '1';
  */
 const DEFAULT_API_BASE = 'https://cv-engine-api.inbox-ashen.workers.dev';
 
-const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || DEFAULT_API_BASE).replace(/\/$/, '');
+/**
+ * The one place the API's origin is decided.
+ *
+ * The Content Security Policy in app/layout.tsx must allow exactly this, so
+ * it reads this value rather than the environment variable: a URL the app
+ * fetches but the CSP does not list is a connection the browser refuses, and
+ * the feature simply does not appear.
+ */
+export const API_ORIGIN = (process.env.NEXT_PUBLIC_API_BASE || DEFAULT_API_BASE).replace(/\/$/, '');
+
+const API_BASE = API_ORIGIN;
 
 export function apiUrl(path: string): string | null {
   if (API_BASE) return `${API_BASE}${path}`;
