@@ -106,29 +106,98 @@ export const providerLabel = (p: Provider) => (p === 'anthropic' ? 'Claude' : p 
  */
 export function extractText(raw: unknown): string {
   if (typeof raw === 'string') return raw.trim();
-  const r = raw as { response?: unknown; result?: { response?: unknown }; content?: { type?: string; text?: string }[] } | null;
+  const r = raw as Record<string, unknown> | null;
   if (!r) return '';
-  if (typeof r.response === 'string') return r.response.trim();
-  if (typeof r.result?.response === 'string') return r.result.response.trim();
+
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
+
+  // Cloudflare's documented shape, and the same thing one level down.
+  const direct = str(r.response) || str((r.result as Record<string, unknown> | undefined)?.response) || str(r.output_text);
+  if (direct) return direct;
+
+  // Anthropic's content blocks. A "thinking" block is working-out, not an answer.
   if (Array.isArray(r.content)) {
-    return r.content
+    const joined = (r.content as { type?: string; text?: string }[])
       .flatMap((b) => (b?.type === 'text' && typeof b.text === 'string' ? [b.text] : []))
       .join('')
       .trim();
+    if (joined) return joined;
   }
+
+  // OpenAI-compatible, which some Workers AI models answer with.
+  if (Array.isArray(r.choices)) {
+    const first = (r.choices as { message?: { content?: unknown }; text?: unknown }[])[0];
+    const fromChoice = str(first?.message?.content) || str(first?.text);
+    if (fromChoice) return fromChoice;
+  }
+
   return '';
 }
 
-/** Asks Cloudflare's own model. No key, no second account, no egress. */
-export async function callWorkersAi(env: Env, system: string, prompt: string, maxTokens: number): Promise<string> {
-  const out = await env.AI!.run(workersAiModel(env), {
-    messages: [
-      { role: 'system', content: system },
-      { role: 'user', content: prompt },
-    ],
-    max_tokens: maxTokens,
-    // These models can emit their working-out, which is not wanted in a CV.
-    chat_template_kwargs: { enable_thinking: false },
-  });
-  return extractText(out);
+/**
+ * What came back, in a few words, for an error message.
+ *
+ * When a model answers with nothing usable, the next question is always "what
+ * did it actually send?". Guessing costs a round trip with a person waiting,
+ * so the answer travels with the error — keys only, and a short preview, so
+ * nothing long or sensitive is copied into a log.
+ */
+export function describeShape(raw: unknown): string {
+  if (raw === null || raw === undefined) return 'nothing at all';
+  if (typeof raw === 'string') return `a ${raw.length}-character string`;
+  if (typeof raw !== 'object') return typeof raw;
+  const keys = Object.keys(raw as object);
+  if (!keys.length) return 'an empty object';
+  const preview = JSON.stringify(raw).slice(0, 160);
+  return `keys [${keys.join(', ')}] — ${preview}`;
+}
+
+/**
+ * Asks Cloudflare's own model, trying the shapes these models accept.
+ *
+ * The catalogue documents `prompt` as the primary input while the examples
+ * use `messages`, and not every model honours `chat_template_kwargs`. A model
+ * that dislikes the shape it was sent answers with an empty string rather
+ * than an error, which is indistinguishable from having nothing to say. So
+ * the ways of asking are tried in order and the first real answer wins.
+ *
+ * Each attempt is one inference against the free allowance, so the list is
+ * short and the common case succeeds on the first.
+ */
+export async function callWorkersAi(env: Env, system: string, prompt: string, maxTokens: number): Promise<{ text: string } | { empty: string[] }> {
+  const model = workersAiModel(env);
+  const messages = [
+    { role: 'system', content: system },
+    { role: 'user', content: prompt },
+  ];
+  const attempts: { why: string; input: Record<string, unknown> }[] = [
+    { why: 'messages', input: { messages, max_tokens: maxTokens, chat_template_kwargs: { enable_thinking: false } } },
+    { why: 'messages without chat_template_kwargs', input: { messages, max_tokens: maxTokens } },
+    { why: 'a single prompt', input: { prompt: `${system}\n\n${prompt}`, max_tokens: maxTokens } },
+  ];
+
+  const sawNothing: string[] = [];
+  for (const attempt of attempts) {
+    const out = await env.AI!.run(model, attempt.input);
+    const text = extractText(out);
+    if (text) return { text };
+    sawNothing.push(`${attempt.why}: ${describeShape(out)}`);
+  }
+  return { empty: sawNothing };
+}
+
+/**
+ * Keeps the prompt inside what a small model can hold.
+ *
+ * A 40 kB prompt is nothing to Claude and too much for a 26B model, which
+ * answers an over-long prompt with silence. The CV is the bulky part and the
+ * least load-bearing — it is context for the rewrite, not the thing being
+ * rewritten — so it is what gets shortened.
+ */
+export const WORKERS_AI_CONTEXT_LIMIT = 6000;
+
+export function trimForSmallModel(input: Record<string, string>, limit = WORKERS_AI_CONTEXT_LIMIT): Record<string, string> {
+  const cv = input.cv;
+  if (!cv || cv.length <= limit) return input;
+  return { ...input, cv: `${cv.slice(0, limit)}\n…(rest of the CV omitted for length)` };
 }

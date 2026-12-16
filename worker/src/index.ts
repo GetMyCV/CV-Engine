@@ -17,7 +17,7 @@
  *   POST /api/ai   run one task
  */
 import { SYSTEM, buildPrompt, type AiTask } from '../../lib/ai/prompts';
-import { allowedOrigin, bearer, callWorkersAi, chooseProvider, cleanInput, extractText, isAdminEmail, overLimit, providerLabel, type Env } from './lib';
+import { allowedOrigin, bearer, callWorkersAi, chooseProvider, cleanInput, extractText, isAdminEmail, overLimit, providerLabel, trimForSmallModel, type Env } from './lib';
 
 const TASKS: AiTask[] = ['improve-bullets', 'summary', 'tailor', 'letter', 'linkedin-about', 'linkedin-headline', 'proofread', 'optimize-unit', 'rewrite-text'];
 const MAX_INPUT = 40_000;
@@ -92,8 +92,11 @@ async function askClaude(prompt: string, maxTokens: number, env: Env): Promise<{
 async function ask(prompt: string, maxTokens: number, env: Env): Promise<{ text: string } | { error: string; status: number }> {
   if (chooseProvider(env) === 'anthropic') return askClaude(prompt, maxTokens, env);
   try {
-    const text = await callWorkersAi(env, SYSTEM, prompt, maxTokens);
-    return text ? { text } : { error: 'The model returned nothing. Try again.', status: 502 };
+    const out = await callWorkersAi(env, SYSTEM, prompt, maxTokens);
+    if ('text' in out) return { text: out.text };
+    // Every way of asking came back empty. Say what each one returned, so the
+    // next step is a decision rather than another guess.
+    return { error: `The model answered with nothing. Tried — ${out.empty.join(' | ')}`, status: 502 };
   } catch (err) {
     // Say which wall was hit. Out of the daily free Neurons and "this model
     // needs the paid plan" are the two an admin will actually meet, and both
@@ -150,7 +153,10 @@ export default {
     const input = cleanInput(body.input);
     if (JSON.stringify(input).length > MAX_INPUT) return json({ error: 'Input too long' }, { status: 413 }, origin, env);
 
-    const { prompt, maxTokens } = buildPrompt(body.task, input);
+    // A small model answers an over-long prompt with silence, so the CV
+    // context is shortened for Cloudflare's models. Claude gets it whole.
+    const forModel = provider === 'workers-ai' ? trimForSmallModel(input) : input;
+    const { prompt, maxTokens } = buildPrompt(body.task, forModel);
     try {
       const out = await ask(prompt, maxTokens, env);
       return 'text' in out ? json({ text: out.text }, {}, origin, env) : json({ error: out.error }, { status: out.status }, origin, env);
