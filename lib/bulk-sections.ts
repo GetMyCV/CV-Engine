@@ -25,7 +25,7 @@ import { nowIso, uid } from './utils';
 
 /* ------------------------------------------------------------- groups */
 
-export type GroupId = 'contact' | 'strengths' | 'qualifications' | 'layout';
+export type GroupId = 'contact' | 'experience' | 'strengths' | 'qualifications' | 'layout';
 
 /**
  * The sections offered, in groups rather than one tickbox per section: nobody
@@ -40,6 +40,12 @@ export const GROUPS: { id: GroupId; label: string; hint: string; lists: boolean 
     id: 'contact',
     label: 'Contact details and summary',
     hint: 'Name, headline, email, phone, city, links and the professional summary.',
+    lists: false,
+  },
+  {
+    id: 'experience',
+    label: 'Work experience',
+    hint: 'Roles, employers, dates and bullet points. Always copied whole, so every CV ends up with the same work history.',
     lists: false,
   },
   {
@@ -67,6 +73,7 @@ export const groupById = (id: GroupId) => GROUPS.find((g) => g.id === id)!;
 /** Which keys of a CV each group carries. */
 const KEYS: Record<GroupId, (keyof CvData)[]> = {
   contact: ['personal', 'summary'],
+  experience: ['experience'],
   strengths: ['skills', 'languages', 'interests'],
   qualifications: ['education', 'certifications', 'courses', 'memberships'],
   layout: ['sectionOrder', 'hiddenSections', 'sectionTitles', 'referencesOnRequest', 'design'],
@@ -94,9 +101,22 @@ const identity: Record<string, (entry: Record<string, unknown>) => string> = {
   memberships: (e) => `${key(String(e.name ?? ''))}|${key(String(e.role ?? ''))}`,
 };
 
-/** Skill groups nest, so merging two of the same group merges their items too. */
-const skillItemKey = (item: unknown) =>
-  key(typeof item === 'string' ? item : String((item as { name?: string } | null)?.name ?? ''));
+/**
+ * Some entries hold a list of their own, and two copies of the same entry merge
+ * those lists rather than standing as duplicates: a skill group takes the
+ * skills it is missing, a role takes the bullet points it is missing.
+ *
+ * For a role that means an achievement added to the master reaches the other
+ * CVs without replacing anything else about the role — and equally that a
+ * bullet cut from one CV for a particular advert comes back on the next push.
+ * Replacing the whole list is the way to make them identical instead.
+ */
+const nestedList: Record<string, { field: string; keyOf: (item: unknown) => string }> = {
+  skills: {
+    field: 'items',
+    keyOf: (item) => key(typeof item === 'string' ? item : String((item as { name?: string } | null)?.name ?? '')),
+  },
+};
 
 type Entry = Record<string, unknown> & { id?: string };
 
@@ -107,13 +127,20 @@ type Entry = Record<string, unknown> & { id?: string };
  * is genuinely absent arrives. An id that would collide inside the target is
  * replaced, because an id has to be unique within its own document.
  */
-function mergeEntries(mine: Entry[], theirs: Entry[], field: string, newId: () => string): { list: Entry[]; added: number } {
+function mergeEntries(
+  mine: Entry[],
+  theirs: Entry[],
+  field: string,
+  newId: () => string,
+): { list: Entry[]; entries: number; nested: number } {
   const id = identity[field];
-  if (!id) return { list: mine, added: 0 };
+  if (!id) return { list: mine, entries: 0, nested: 0 };
   const taken = new Set(mine.map((e) => String(e.id ?? '')));
   const seen = new Map(mine.map((e) => [id(e), e] as const));
+  const nest = nestedList[field];
   const list = [...mine];
-  let added = 0;
+  let entries = 0;
+  let nested = 0;
 
   for (const entry of theirs) {
     const k = id(entry);
@@ -125,26 +152,56 @@ function mergeEntries(mine: Entry[], theirs: Entry[], field: string, newId: () =
       taken.add(String(copy.id ?? ''));
       list.push(copy);
       seen.set(k, copy);
-      added += 1;
+      entries += 1;
       continue;
     }
 
-    // Same skill group on both sides: take the items it is missing.
-    if (field === 'skills') {
-      const mineItems = (already.items as unknown[]) ?? [];
-      const theirItems = (entry.items as unknown[]) ?? [];
-      const have = new Set(mineItems.map(skillItemKey));
-      const extra = theirItems.filter((i) => !have.has(skillItemKey(i)));
+    // The same entry on both sides: take whatever its own list is missing.
+    if (nest) {
+      const mineItems = (already[nest.field] as unknown[]) ?? [];
+      const theirItems = (entry[nest.field] as unknown[]) ?? [];
+      const have = new Set(mineItems.map(nest.keyOf));
+      const extra = theirItems.filter((i) => !have.has(nest.keyOf(i)));
       if (extra.length) {
         const at = list.indexOf(already);
-        list[at] = { ...already, items: [...mineItems, ...extra] };
-        added += extra.length;
+        list[at] = { ...already, [nest.field]: [...mineItems, ...extra] };
+        nested += extra.length;
       }
     }
   }
 
-  return { list, added };
+  return { list, entries, nested };
 }
+
+/**
+ * What to call each thing in the preview. "3 added to certifications" is a
+ * developer's sentence; the admin is reading a list of CVs and deciding
+ * whether to press the button, so the line says qualifications and skills
+ * instead. Work experience is copied whole, so it is named in REPLACED.
+ */
+const NAMES: Record<string, { one: string; many: string; nestedOne?: string; nestedMany?: string }> = {
+  skills: { one: 'skill group', many: 'skill groups', nestedOne: 'skill', nestedMany: 'skills' },
+  languages: { one: 'language', many: 'languages' },
+  education: { one: 'qualification', many: 'qualifications' },
+  certifications: { one: 'certification', many: 'certifications' },
+  courses: { one: 'course', many: 'courses' },
+  memberships: { one: 'membership', many: 'memberships' },
+  interests: { one: 'interest', many: 'interests' },
+};
+
+/** And what to call a section that is replaced whole. */
+const REPLACED: Record<string, string> = {
+  personal: 'Contact details',
+  summary: 'Summary',
+  experience: 'Work experience',
+  sectionOrder: 'Section order',
+  hiddenSections: 'Hidden sections',
+  sectionTitles: 'Section headings',
+  referencesOnRequest: 'References line',
+  design: 'Design',
+};
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** Interests are plain strings, so they merge on their own text. */
 function mergeInterests(mine: string[], theirs: string[]): { list: string[]; added: number } {
@@ -176,7 +233,28 @@ export type Change = {
 
 export const changes = (c: Change) => c.next !== null;
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/**
+ * Whether two sections hold the same thing.
+ *
+ * Ids are stripped first. They are minted per document, so the same role in
+ * two CVs carries two of them — comparing them raw would call every section
+ * different, report "replaced" on a CV that already matches, and bury a
+ * history version behind every push. What is being compared is the content a
+ * reader sees, not the keys underneath it.
+ */
+const withoutIds = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(withoutIds);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .filter(([k]) => k !== 'id')
+        .map(([k, v]) => [k, withoutIds(v)]),
+    );
+  }
+  return value;
+};
+
+const same = (a: unknown, b: unknown) => JSON.stringify(withoutIds(a) ?? null) === JSON.stringify(withoutIds(b) ?? null);
 
 const fullName = (cv: CvData) => `${cv.personal.firstName} ${cv.personal.lastName}`.trim();
 
@@ -215,15 +293,19 @@ export function changeFor(source: CvData, doc: DocumentRecord, opts: Options): C
           if (out.added) {
             (next[field] as string[]) = out.list;
             added += out.added;
-            notes.push(`${out.added} interest${out.added === 1 ? '' : 's'} added`);
+            notes.push(`${count(out.added, 'interest', 'interests')} added`);
           }
           continue;
         }
         const out = mergeEntries(mine as Entry[], theirs as Entry[], field, uid);
-        if (out.added) {
+        if (out.entries || out.nested) {
           (next[field] as Entry[]) = out.list;
-          added += out.added;
-          notes.push(`${out.added} added to ${field}`);
+          added += out.entries + out.nested;
+          const name = NAMES[field] ?? { one: field, many: field };
+          if (out.entries) notes.push(`${count(out.entries, name.one, name.many)} added`);
+          if (out.nested && name.nestedOne && name.nestedMany) {
+            notes.push(`${count(out.nested, name.nestedOne, name.nestedMany)} added to ones already there`);
+          }
         }
         continue;
       }
@@ -231,7 +313,7 @@ export function changeFor(source: CvData, doc: DocumentRecord, opts: Options): C
       if (same(mine, theirs)) continue;
       (next[field] as unknown) = theirs;
       replaced += 1;
-      notes.push(`${field} replaced`);
+      notes.push(`${REPLACED[field] ?? field} replaced`);
     }
   }
 

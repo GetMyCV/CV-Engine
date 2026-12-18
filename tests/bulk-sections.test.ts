@@ -225,10 +225,114 @@ test('the CV edited most recently is offered as the master', () => {
 });
 
 test('every group is offered with a label and a hint, and the list groups are marked', () => {
-  assert.deepEqual(GROUPS.map((g) => g.id), ['contact', 'strengths', 'qualifications', 'layout']);
+  assert.deepEqual(GROUPS.map((g) => g.id), ['contact', 'experience', 'strengths', 'qualifications', 'layout']);
   for (const g of GROUPS) {
     assert.ok(g.label.length > 3, `${g.id} has a label`);
     assert.ok(g.hint.length > 10, `${g.id} explains itself`);
   }
   assert.deepEqual(GROUPS.filter((g) => g.lists).map((g) => g.id), ['strengths', 'qualifications']);
+});
+
+/* --------------------------------------------------- work experience */
+
+type Role = import('../lib/types').CvExperience;
+
+const role = (over: Partial<Role> = {}): Role => ({
+  id: 'r1',
+  title: 'Data Analyst',
+  employer: 'Dialog Axiata',
+  employmentType: '',
+  city: '',
+  country: '',
+  startDate: '2022-01',
+  endDate: '',
+  current: true,
+  description: '',
+  bullets: [],
+  ...over,
+});
+
+test('work experience comes out identical, whichever merge rule is chosen', () => {
+  const source = cv({ experience: [role({ bullets: ['Built the reporting pipeline', 'Cut month-end close by four days'] })] });
+  // The same role trimmed and reworded for one advert, plus a role of its own.
+  const target = cv({
+    experience: [
+      role({ id: 'x', description: 'Tailored for the fintech advert', bullets: ['Built the reporting pipeline'] }),
+      role({ id: 'y', title: 'Intern', employer: 'Brandix' }),
+    ],
+  });
+
+  for (const mode of ['merge', 'replace'] as const) {
+    const c = changeFor(source, doc(target), opts({ groups: ['experience'], mode }));
+    assert.deepEqual(c.next!.experience, source.experience, `${mode}: the whole section matches the master`);
+  }
+});
+
+test('"the same content" means the tailored wording goes too', () => {
+  const source = cv({ experience: [role({ description: 'Master wording', bullets: ['One', 'Two'] })] });
+  const target = cv({ experience: [role({ id: 'x', description: 'Tailored wording', bullets: ['Tailored'] })] });
+
+  const c = changeFor(source, doc(target), opts({ groups: ['experience'] }));
+  const got = c.next!.experience[0];
+  assert.equal(got.description, 'Master wording');
+  assert.deepEqual(got.bullets, ['One', 'Two']);
+  assert.deepEqual(c.notes, ['Work experience replaced']);
+});
+
+test('a CV whose work history already matches is not written', () => {
+  const same = [role({ bullets: ['One'] })];
+  const c = changeFor(cv({ experience: same }), doc(cv({ experience: same })), opts({ groups: ['experience'] }));
+  assert.equal(c.next, null);
+});
+
+test('work experience is its own group, and travels only when ticked', () => {
+  assert.deepEqual(GROUPS.map((g) => g.id), ['contact', 'experience', 'strengths', 'qualifications', 'layout']);
+  // Not a merge-or-replace group: it is always copied whole, so offering the
+  // choice for it would be a promise the section does not keep.
+  assert.equal(GROUPS.find((g) => g.id === 'experience')!.lists, false);
+
+  // emptyCv seeds one blank starter role, so "untouched" means the target's
+  // own experience, not an empty list.
+  const target = cv({ summary: 'Kept.' });
+  const source = cv({ experience: [role()], summary: 'Pushed.' });
+  const c = changeFor(source, doc(target), opts({ groups: ['contact'] }));
+  assert.deepEqual(c.next!.experience, target.experience, 'experience was not ticked, so no role arrived');
+  assert.equal(c.next!.summary, 'Pushed.');
+});
+
+test('the preview names things the way the admin reads them', () => {
+  const source = cv({
+    certifications: [{ id: 'a', name: 'PMP', issuer: 'PMI', date: '', expiry: '', credentialId: '', url: '' }],
+    skills: [{ id: 'a', name: 'Technical', items: [{ name: 'SQL' }] as never }],
+  });
+  const target = cv({ skills: [{ id: 'x', name: 'Technical', items: [] as never }] });
+
+  const c = changeFor(source, doc(target), opts({ groups: ['qualifications', 'strengths'] }));
+  assert.deepEqual([...c.notes].sort(), ['1 certification added', '1 skill added to ones already there'].sort());
+  for (const note of c.notes) {
+    assert.doesNotMatch(note, /\b(skills|certifications|personal|sectionOrder)\b/, `"${note}" leaks a field name`);
+  }
+});
+
+test('two CVs holding the same work history are not rewritten over their ids', () => {
+  // The same role typed into two CVs carries a different id in each. Comparing
+  // raw would report a change, write a history version, and do it again on
+  // every push.
+  const bullets = ['Built the reporting pipeline', 'Cut month-end close by four days'];
+  const source = cv({ experience: [role({ id: 'from-the-master', bullets })] });
+  const target = cv({ experience: [role({ id: 'minted-in-this-document', bullets })] });
+
+  const c = changeFor(source, doc(target), opts({ groups: ['experience'] }));
+  assert.equal(c.next, null, 'same content, different ids: nothing to do');
+  assert.deepEqual(c.notes, []);
+});
+
+test('ids are ignored for the comparison, not for the content that gets written', () => {
+  const source = cv({ experience: [role({ id: 'a', bullets: ['One', 'Two'] })] });
+  const target = cv({ experience: [role({ id: 'b', bullets: ['One'] })] });
+
+  const c = changeFor(source, doc(target), opts({ groups: ['experience'] }));
+  assert.ok(changes(c), 'the bullets really do differ');
+  assert.deepEqual(c.next!.experience[0].bullets, ['One', 'Two']);
+  assert.ok(c.next!.experience[0].id, 'and the written role still has an id');
 });

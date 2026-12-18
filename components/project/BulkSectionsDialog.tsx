@@ -168,7 +168,11 @@ export default function BulkSectionsDialog({
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 {(
                   [
-                    { id: 'merge' as const, label: 'Add what is missing', hint: 'Anything tailored into a single CV stays.' },
+                    {
+                      id: 'merge' as const,
+                      label: 'Add what is missing',
+                      hint: 'New entries are added. A role or skill group already there keeps its wording and gains any bullets or skills it lacks.',
+                    },
                     { id: 'replace' as const, label: 'Replace the whole list', hint: 'The other CVs end up with exactly this list.' },
                   ]
                 ).map((m) => (
@@ -188,7 +192,8 @@ export default function BulkSectionsDialog({
                 ))}
               </div>
               <p className="mt-1 text-[11px] text-ink-mute">
-                Contact details, the summary and the layout hold one value each, so those are always replaced.
+                Contact details, the summary, work experience and the layout are always copied whole, so every CV ends
+                up with the same ones.
               </p>
             </fieldset>
           )}
@@ -196,7 +201,32 @@ export default function BulkSectionsDialog({
           {/* ------------------------------------------------- the targets */}
           {groups.size > 0 && (
             <div>
-              <div className="label">Copy to</div>
+              <div className="flex items-center justify-between">
+                <div className="label">
+                  Copy to
+                  <span className="ml-2 text-[11px] font-normal text-ink-mute">
+                    {picked.length} of {rows.filter((r) => changes(r.change)).length} selected
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => setSkipped(new Set())}
+                    disabled={picked.length === rows.filter((r) => changes(r.change)).length}
+                  >
+                    Select all
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm"
+                    onClick={() => setSkipped(new Set(rows.map((r) => r.doc.id)))}
+                    disabled={picked.length === 0}
+                  >
+                    Skip all
+                  </button>
+                </div>
+              </div>
               <ul className="mt-2 divide-y divide-slate-100 rounded-xl border border-slate-200">
                 {rows.map(({ doc, change }) => {
                   const will = changes(change);
@@ -214,10 +244,13 @@ export default function BulkSectionsDialog({
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-medium">{doc.title}</div>
                         {will ? (
-                          <div className="text-[11px] text-ink-mute">{change.notes.join(' · ')}</div>
+                          <div className={cx('text-[11px]', off ? 'text-ink-mute line-through' : 'text-ink-mute')}>
+                            {change.notes.join(' · ')}
+                          </div>
                         ) : (
                           <div className="text-[11px] text-ink-mute">Already matches — nothing to copy.</div>
                         )}
+                        {will && off && <div className="text-[11px] font-medium text-ink-mute">Skipped — left as it is.</div>}
                         {change.warning && will && !off && (
                           <div className="mt-1 flex items-start gap-1 text-[11px] text-amber-700">
                             <Icon name="alert" className="mt-0.5 h-3 w-3 shrink-0" />
