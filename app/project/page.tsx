@@ -41,7 +41,9 @@ import {
 } from '@/lib/client-journey';
 import LinkClientDialog, { type LinkKind } from '@/components/project/LinkClientDialog';
 import ApplyDesignDialog from '@/components/project/ApplyDesignDialog';
+import BulkSectionsDialog from '@/components/project/BulkSectionsDialog';
 import { applyDesign, isStyled, type Change } from '@/lib/apply-design';
+import { applySections, type Change as SectionChange } from '@/lib/bulk-sections';
 import type { TemplateRequest } from '@/lib/requests';
 import type { Intake } from '@/lib/questionnaire';
 import { clone, cx, debounce, downloadBlob, nowIso, slug, uid } from '@/lib/utils';
@@ -79,6 +81,7 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [adding, setAdding] = useState<DocKind | null>(params.get('new') ? 'cv' : null);
   const [editing, setEditing] = useState(false);
   const [bundling, setBundling] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [linking, setLinking] = useState<LinkKind | null>(null);
   const [styling, setStyling] = useState(false);
   const { print, portal } = usePrint();
@@ -147,6 +150,22 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
       await load();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not apply the template', 'error');
+    }
+  };
+
+  /**
+   * Copies the chosen sections from one CV to the others. Same promise as the
+   * template: each keeps a version of itself from just before, so Restore in
+   * its history puts it back.
+   */
+  const updateSections = async (list: SectionChange[], sourceTitle: string) => {
+    try {
+      const n = await applySections(repo, list, sourceTitle);
+      setSyncing(false);
+      toast(`Sections updated in ${n} ${n === 1 ? 'CV' : 'CVs'}`, 'success');
+      await load();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Could not update the sections', 'error');
     }
   };
 
@@ -319,6 +338,8 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
         />
       )}
 
+      {syncing && <BulkSectionsDialog docs={docs} onClose={() => setSyncing(false)} onApply={updateSections} />}
+
       {linking && (
         <LinkClientDialog
           kind={linking}
@@ -337,6 +358,11 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
               {docs.some(isStyled) && (
                 <button className="btn-ghost btn-sm" onClick={() => setStyling(true)} title="Put one template on every CV and letter in this project">
                   <Icon name="palette" className="h-3.5 w-3.5" /> Apply a template
+                </button>
+              )}
+              {docs.filter((d) => d.kind === 'cv').length > 1 && (
+                <button className="btn-ghost btn-sm" onClick={() => setSyncing(true)} title="Copy contact details, skills, qualifications or layout from one CV to this client's other CVs">
+                  <Icon name="copy" className="h-3.5 w-3.5" /> Update sections
                 </button>
               )}
               <label className="btn-ghost btn-sm cursor-pointer" title="Import a CV Engine document (.json) or a JSON Resume">
