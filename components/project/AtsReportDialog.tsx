@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import Modal from '@/components/ui/Modal';
 import Icon from '@/components/ui/Icon';
 import AtsReportSheet from '@/components/ats/AtsReportSheet';
+import FitWidth from '@/components/ats/FitWidth';
 import type { DocumentRecord, Project } from '@/lib/types';
 import { AUDIENCES, buildReport, reportable, reportText, type Audience } from '@/lib/ats/report';
 import { baseName, whoFor } from '@/lib/export/bundle';
@@ -88,7 +89,7 @@ export default function AtsReportDialog({
       title="ATS score report"
       wide="xl"
       footer={
-        <>
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
           <button className="btn-secondary" onClick={onClose}>
             Close
           </button>
@@ -98,14 +99,14 @@ export default function AtsReportDialog({
           <button className="btn-primary" disabled={busy || chosen.length === 0} onClick={print}>
             {busy ? 'Preparing…' : 'Download PDF'}
           </button>
-        </>
+        </div>
       }
     >
       {cvs.length === 0 ? (
         <p className="text-sm text-ink-mute">This project has no CVs to score yet.</p>
       ) : (
         <div className="space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 lg:grid-cols-2">
             {/* ------------------------------------------- who it is for */}
             <fieldset>
               <legend className="label">Written for</legend>
@@ -158,7 +159,7 @@ export default function AtsReportDialog({
                 {cvs.map((d) => (
                   <li key={d.id} className="flex items-center gap-3 p-2.5">
                     <input type="checkbox" checked={picked.has(d.id)} onChange={() => toggle(d.id)} aria-label={`Include ${d.title}`} />
-                    <span className="min-w-0 flex-1 truncate text-sm">{d.title}</span>
+                    <span className="min-w-0 flex-1 break-words text-sm">{d.title}</span>
                   </li>
                 ))}
               </ul>
@@ -170,8 +171,10 @@ export default function AtsReportDialog({
           {chosen.length > 0 && (
             <div>
               <div className="label">Preview</div>
-              <div className="mt-2 max-h-[55vh] overflow-y-auto rounded-xl bg-slate-100 p-4">
-                <AtsReportSheet bundle={bundle} />
+              <div className="mt-2 max-h-[55vh] overflow-y-auto rounded-xl bg-slate-100 p-3 sm:p-4">
+                <FitWidth width={794}>
+                  <AtsReportSheet bundle={bundle} />
+                </FitWidth>
               </div>
               <p className="mt-2 text-[11px] text-ink-mute">
                 This is the page that prints. Generating the report also records today&rsquo;s score against each CV, so
