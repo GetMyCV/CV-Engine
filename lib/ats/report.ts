@@ -147,6 +147,9 @@ export function recordScore(cv: CvData, score: number, grade: AtsReport['grade']
 /* ------------------------------------------------------------ building */
 
 /** One CV's section of a report. */
+/** How many checks landed in each state, for the tiles at the top of a report. */
+export type Counts = { passed: number; warned: number; failed: number };
+
 export type CvReport = {
   docId: string;
   title: string;
@@ -158,8 +161,19 @@ export type CvReport = {
   priorities: AtsCheck[];
   strengths: AtsCheck[];
   checks: AtsCheck[];
+  counts: Counts;
   history: AtsScoreEntry[];
   trend: Trend;
+};
+
+/** Counted over the weighted checks: an info note is not a pass. */
+export const countsOf = (checks: AtsCheck[]): Counts => {
+  const real = checks.filter((c) => c.weight > 0);
+  return {
+    passed: real.filter((c) => c.status === 'pass').length,
+    warned: real.filter((c) => c.status === 'warn').length,
+    failed: real.filter((c) => c.status === 'fail').length,
+  };
 };
 
 export type ReportBundle = {
@@ -200,6 +214,7 @@ export function buildCvReport(doc: DocumentRecord, project: Project | null, audi
     priorities: priorityChecks(checks),
     strengths: strengths(report.checks),
     checks,
+    counts: countsOf(report.checks),
     history,
     trend: trendOf(history, report.score),
   };
@@ -237,6 +252,22 @@ const GRADE_NOTE: Record<AtsReport['grade'], string> = {
 };
 
 export const gradeNote = (grade: AtsReport['grade']) => GRADE_NOTE[grade];
+
+/**
+ * What each category is actually looking at.
+ *
+ * A client handed a number asks what was measured, and "Structure & sections
+ * 100%" does not answer it. One line each, in the words a person would use
+ * rather than the checklist's.
+ */
+export const CATEGORY_NOTES: Record<CheckCategory, string> = {
+  'Contact & header': 'Whether a machine can find the name, email, phone and links, and whether the address suits the country applied to.',
+  'Structure & sections': 'Whether the sections are the ones screening software expects, headed the way it expects to find them.',
+  'Content quality': 'Whether the bullets say what was achieved, open on a verb, and carry figures rather than duties.',
+  'Length & format': 'Whether the page count, dates and layout survive being read by software rather than a person.',
+  'Keywords & targeting': 'How much of the advert’s own language the CV already uses, and whether the headline matches the job title.',
+  'Region rules': 'Rules that change by country — a photo and date of birth are expected in some places and a reason to reject in others.',
+};
 
 const date = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
