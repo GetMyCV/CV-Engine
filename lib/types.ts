@@ -248,6 +248,14 @@ export type CvDesignSettings = {
   breaks: CvBreaks;
 };
 
+/** One dated ATS score, kept so a report can show a CV improving. */
+export type AtsScoreEntry = {
+  /** ISO timestamp of the run. */
+  at: string;
+  score: number;
+  grade: 'Excellent' | 'Good' | 'Needs work' | 'Poor';
+};
+
 export type CvData = {
   personal: CvPersonal;
   summary: string;
@@ -270,6 +278,12 @@ export type CvData = {
   hiddenSections: SectionKey[];
   sectionTitles: Partial<Record<string, string>>;
   design: CvDesignSettings;
+  /**
+   * Scores from past ATS reports, oldest first. Lives in the CV's own data
+   * rather than beside it because `data` is a JSON column: a history kept here
+   * needs no migration and travels with an exported or re-imported CV.
+   */
+  atsHistory?: AtsScoreEntry[];
 };
 
 /* -------------------------------------------------------------- letters */
