@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import type { CvData, Project, SectionKey } from '@/lib/types';
+import type { CvData, DocumentRecord, Project, SectionKey } from '@/lib/types';
 import type { Repo } from '@/lib/store';
 import { normalizeCv, sectionTitle, sectionMeta, sectionHasContent } from '@/lib/cv-model';
 import { analyzeCv } from '@/lib/ats';
@@ -26,12 +26,15 @@ import DesignPanel from './DesignPanel';
 import { useDocument } from './useDocument';
 import { AiButton, useAiAvailable, useAiInfo, EducationEditor, ExperienceEditor, LanguagesEditor, PersonalEditor, SimpleSections, SkillsEditor, SummaryEditor } from './CvSections';
 import AiOptimizeDialog from './AiOptimizeDialog';
+import AtsReportDialog from '@/components/project/AtsReportDialog';
+import { recordScore } from '@/lib/ats/report';
 import { applyUnits, optimizableUnits, unitsIn } from '@/lib/ai/optimize';
 
 type Tab = 'content' | 'design' | 'ats' | 'grammar' | 'tailor';
 
 export default function CvEditor({ repo, docId }: { repo: Repo; docId: string }) {
   const { doc, project, setProject, save, setData, setTitle, undo, redo, canUndo, canRedo, snapshot, restore } = useDocument<CvData>(repo, docId, (raw) => normalizeCv(raw as Partial<CvData>));
+  const [scoring, setScoring] = useState(false);
   const params = useSearchParams();
   const [tab, setTab] = useState<Tab>((params.get('panel') as Tab) || 'content');
   const [open, setOpen] = useState<string>('personal');
@@ -89,6 +92,7 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
 
   const exports = [
     { label: 'Download PDF', hint: `${cv.design.pageSize}, selectable text, clickable links — pick "Save as PDF" as the destination`, icon: 'print', run: () => { snapshot('Exported PDF'); print(<CvRenderer cv={cv} region={region} />, fileBase, cv.design.pageSize); } },
+    { label: 'ATS score report', hint: 'The score, what to fix and the keyword match — for the client or for us', icon: 'target', run: () => setScoring(true) },
     { label: 'Download Word (.docx)', hint: 'Editable, single-column ATS format', icon: 'file', run: async () => { const { cvToDocx } = await import('@/lib/export/docx'); downloadBlob(await cvToDocx(cv), `${fileBase}.docx`); } },
     { label: 'Download plain text (.txt)', hint: 'For online application forms', icon: 'file', run: () => downloadBlob(new Blob([cvToPlainText(cv)], { type: 'text/plain' }), `${fileBase}.txt`) },
     { label: 'Export CV as JSON', hint: 'Complete CV Engine file: content, design & settings. Re-import any time.', icon: 'download', run: () => downloadBlob(new Blob([JSON.stringify(toDocumentFile(doc), null, 2)], { type: 'application/json' }), `${fileBase}.cv-engine.json`) },
@@ -205,6 +209,23 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
       <button className="no-print fixed bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-ink px-5 py-2.5 text-sm font-semibold text-white shadow-lg lg:hidden" onClick={() => setMobilePreview((m) => !m)}>
         {mobilePreview ? 'Edit' : 'Preview'}
       </button>
+      {scoring && (
+        <AtsReportDialog
+          project={project}
+          docs={[{ ...doc, data: cv as unknown as DocumentRecord['data'] }]}
+          only={doc.id}
+          onClose={() => setScoring(false)}
+          onPrint={(node, name) => print(node, name, 'A4')}
+          onRecord={async (scores) => {
+            // Through the editor's own setter, so the score is filed by the
+            // same autosave that writes every other edit — and the CV being
+            // scored is the one on screen, unsaved changes included.
+            const mine = scores.find((x) => x.docId === doc.id);
+            if (mine) set((c) => recordScore(c, mine.score, mine.grade));
+          }}
+        />
+      )}
+
       {optimizing && (
         <AiOptimizeDialog
           cv={cv}

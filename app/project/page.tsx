@@ -42,6 +42,8 @@ import {
 import LinkClientDialog, { type LinkKind } from '@/components/project/LinkClientDialog';
 import ApplyDesignDialog from '@/components/project/ApplyDesignDialog';
 import BulkSectionsDialog from '@/components/project/BulkSectionsDialog';
+import AtsReportDialog from '@/components/project/AtsReportDialog';
+import { recordScore } from '@/lib/ats/report';
 import { applyDesign, isStyled, type Change } from '@/lib/apply-design';
 import { applySections, type Change as SectionChange } from '@/lib/bulk-sections';
 import type { TemplateRequest } from '@/lib/requests';
@@ -82,6 +84,7 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
   const [editing, setEditing] = useState(false);
   const [bundling, setBundling] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [scoring, setScoring] = useState(false);
   const [linking, setLinking] = useState<LinkKind | null>(null);
   const [styling, setStyling] = useState(false);
   const { print, portal } = usePrint();
@@ -166,6 +169,30 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
       await load();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not update the sections', 'error');
+    }
+  };
+
+  /**
+   * Stores the score each report produced against its CV, so the next report
+   * can show the climb. Only CVs whose history actually changed are written —
+   * a report run twice in a day is one data point.
+   */
+  const recordScores = async (scores: { docId: string; score: number; grade: 'Excellent' | 'Good' | 'Needs work' | 'Poor' }[]) => {
+    try {
+      let written = 0;
+      for (const s of scores) {
+        const d = docs.find((x) => x.id === s.docId);
+        if (!d) continue;
+        const cv = normalizeCv(d.data as Partial<CvData>);
+        const next = recordScore(cv, s.score, s.grade);
+        if (next === cv) continue;
+        await repo.saveDocument({ ...d, data: next as DocumentRecord['data'], updatedAt: nowIso() });
+        written += 1;
+      }
+      if (written) await load();
+    } catch {
+      // A report is still a report if the score could not be filed; the
+      // download must not fail because the history did.
     }
   };
 
@@ -338,6 +365,16 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
         />
       )}
 
+      {scoring && (
+        <AtsReportDialog
+          project={project}
+          docs={docs}
+          onClose={() => setScoring(false)}
+          onPrint={(node, name) => print(node, name, 'A4')}
+          onRecord={recordScores}
+        />
+      )}
+
       {syncing && <BulkSectionsDialog docs={docs} onClose={() => setSyncing(false)} onApply={updateSections} />}
 
       {linking && (
@@ -358,6 +395,11 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
               {docs.some(isStyled) && (
                 <button className="btn-ghost btn-sm" onClick={() => setStyling(true)} title="Put one template on every CV and letter in this project">
                   <Icon name="palette" className="h-3.5 w-3.5" /> Apply a template
+                </button>
+              )}
+              {docs.some((d) => d.kind === 'cv') && (
+                <button className="btn-ghost btn-sm" onClick={() => setScoring(true)} title="Generate an ATS score report for one CV or several, for the client or for us">
+                  <Icon name="target" className="h-3.5 w-3.5" /> ATS report
                 </button>
               )}
               {docs.filter((d) => d.kind === 'cv').length > 1 && (

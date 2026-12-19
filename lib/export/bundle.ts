@@ -17,7 +17,7 @@ import { fullName, normalizeCv } from '../cv-model';
 import { toDocumentFile } from './document';
 import { makeZip, type ZipEntry } from './zip';
 
-export type BundleFormat = 'pdf' | 'docx' | 'txt' | 'json' | 'images';
+export type BundleFormat = 'pdf' | 'docx' | 'txt' | 'json' | 'images' | 'ats';
 
 export const FORMATS: { id: BundleFormat; label: string; short: string; hint: string }[] = [
   { id: 'pdf', label: 'PDF', short: 'printed', hint: 'Print-ready, with clickable links. Printed one at a time, not put in the ZIP.' },
@@ -25,11 +25,15 @@ export const FORMATS: { id: BundleFormat; label: string; short: string; hint: st
   { id: 'txt', label: 'Text', short: '.txt', hint: 'For online application forms' },
   { id: 'json', label: 'JSON', short: '.json', hint: 'CV Engine file — re-import any time' },
   { id: 'images', label: 'Images', short: '.png', hint: 'LinkedIn banner, profile photo and post image' },
+  { id: 'ats', label: 'ATS report', short: 'report', hint: 'The ATS score, what to fix and the keyword match, as a text report' },
 ];
 
 /** Formats a document of this kind can actually be produced in. */
 export function formatsFor(kind: DocKind): BundleFormat[] {
   if (kind === 'linkedin') return ['txt', 'json', 'images'];
+  // Only a CV is scored: the checklist is about CV sections, so a letter has
+  // nothing to report on.
+  if (kind === 'cv') return ['pdf', 'docx', 'txt', 'json', 'ats'];
   return ['pdf', 'docx', 'txt', 'json'];
 }
 
@@ -42,6 +46,7 @@ export function formatsFor(kind: DocKind): BundleFormat[] {
 export function unavailableReason(kind: DocKind, format: BundleFormat): string | null {
   if (formatsFor(kind).includes(format)) return null;
   const label = DOC_KINDS.find((k) => k.id === kind)?.short ?? 'This document';
+  if (format === 'ats') return `${label} is not scored — the ATS checklist is about CV sections.`;
   if (format === 'images') return `${label} has no images to export.`;
   if (format === 'docx') return `${label} is a set of images and text, not a Word document.`;
   if (format === 'pdf') return `${label} is not a printed page.`;
@@ -49,7 +54,7 @@ export function unavailableReason(kind: DocKind, format: BundleFormat): string |
 }
 
 /** Everything that goes in the ZIP can be built here; a PDF cannot. */
-export const ZIPPABLE: BundleFormat[] = ['docx', 'txt', 'json', 'images'];
+export const ZIPPABLE: BundleFormat[] = ['docx', 'txt', 'json', 'images', 'ats'];
 
 /* ------------------------------------------------------------------ names */
 
@@ -168,7 +173,8 @@ export function fileNames(doc: DocumentRecord, project: Project | null, format: 
   const base = baseName(whoFor(doc, project), doc.title);
   const dir = folders ? `${folderFor(doc.kind)}/` : '';
   if (format === 'images') return [`${dir}${base}-Banner.png`, `${dir}${base}-Profile-Photo.png`, `${dir}${base}-Post.png`];
-  const ext = format === 'docx' ? 'docx' : format === 'txt' ? 'txt' : format === 'json' ? 'cv-engine.json' : 'pdf';
+  const ext =
+    format === 'docx' ? 'docx' : format === 'txt' ? 'txt' : format === 'json' ? 'cv-engine.json' : format === 'ats' ? 'ats-report.txt' : 'pdf';
   return [`${dir}${base}.${ext}`];
 }
 
@@ -215,6 +221,12 @@ export async function buildBundle(
           entries.push({ name: `${dir}${base}.txt`, data: await plainText(doc) });
         } else if (format === 'docx') {
           entries.push({ name: `${dir}${base}.docx`, data: new Uint8Array(await (await wordFile(doc)).arrayBuffer()) });
+        } else if (format === 'ats') {
+          // Imported here rather than at the top: the report engine pulls in
+          // the whole ATS checklist and keyword vocabulary, which a ZIP of
+          // Word files has no use for.
+          const { buildReport, reportText } = await import('../ats/report');
+          entries.push({ name: `${dir}${base}.ats-report.txt`, data: reportText(buildReport([doc], project, 'internal')) });
         } else if (format === 'images') {
           const made = await linkedInImages(doc, `${dir}${base}`);
           if (!made.length) skipped.push(`${doc.title} — images can only be drawn in a browser`);

@@ -190,8 +190,10 @@ test('a name a file system would reject is cleaned up', () => {
 });
 
 test('each kind offers only the formats it has', () => {
-  assert.deepEqual(formatsFor('cv'), ['pdf', 'docx', 'txt', 'json']);
+  // Only a CV is scored, so only a CV offers the ATS report.
+  assert.deepEqual(formatsFor('cv'), ['pdf', 'docx', 'txt', 'json', 'ats']);
   assert.deepEqual(formatsFor('cover'), ['pdf', 'docx', 'txt', 'json']);
+  assert.match(unavailableReason('cover', 'ats')!, /not scored/);
   assert.deepEqual(formatsFor('linkedin'), ['txt', 'json', 'images']);
   assert.equal(unavailableReason('cv', 'docx'), null);
   assert.match(unavailableReason('cv', 'images')!, /no images/);
@@ -255,4 +257,14 @@ test('a LinkedIn kit gives text and JSON outside a browser, and says so for imag
 test('the download itself is named after the project', () => {
   assert.equal(bundleFileName(project), 'Ayesha-Data-Analyst-documents.zip');
   assert.equal(bundleFileName(null), 'Project-documents.zip');
+});
+
+test('an ATS report can be ticked for a CV and lands in the archive', async () => {
+  const { blob, names, skipped } = await buildBundle([cvDoc()], project, { d1: ['ats'] }, true);
+  assert.deepEqual(skipped, []);
+  assert.deepEqual(names, ['CV/AyeshaSenevirathne-CV-Data-Analyst.ats-report.txt']);
+
+  const out = await unzip(blob);
+  const text = out['CV/AyeshaSenevirathne-CV-Data-Analyst.ats-report.txt']!;
+  assert.match(text, /ATS SCORE REPORT/, 'and it really is the report');
 });
