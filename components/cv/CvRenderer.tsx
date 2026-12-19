@@ -10,6 +10,8 @@ import type { Region } from '@/lib/types';
 export const PAGE = {
   A4: { width: 794, height: 1123 },
   Letter: { width: 816, height: 1056 },
+  /** Half of A4, at the same 96dpi. Used by the ATS report, not by CVs. */
+  A5: { width: 559, height: 794 },
 } as const;
 
 /** Sections that move to the side column in sidebar layouts. */

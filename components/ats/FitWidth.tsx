@@ -15,6 +15,7 @@ export default function FitWidth({ width, children }: { width: number; children:
   const inner = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
   const [height, setHeight] = useState<number | null>(null);
+  const [inset, setInset] = useState(0);
 
   useLayoutEffect(() => {
     const box = outer.current;
@@ -23,6 +24,9 @@ export default function FitWidth({ width, children }: { width: number; children:
     const measure = () => {
       const next = Math.min(1, box.clientWidth / width);
       setScale(next);
+      // A page narrower than the space it is given — A5 in a wide dialog —
+      // would otherwise sit against the left edge with the rest blank.
+      setInset(Math.max(0, (box.clientWidth - width * next) / 2));
       // The scaled page no longer takes its own height in the layout, so the
       // wrapper has to claim it back or everything below sits underneath.
       setHeight(page.scrollHeight * next);
@@ -36,8 +40,10 @@ export default function FitWidth({ width, children }: { width: number; children:
 
   return (
     <div ref={outer} className="w-full overflow-hidden" style={height !== null ? { height } : undefined}>
-      <div ref={inner} style={{ width, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
-        {children}
+      <div style={{ marginLeft: inset }}>
+        <div ref={inner} style={{ width, transform: `scale(${scale})`, transformOrigin: 'top left' }}>
+          {children}
+        </div>
       </div>
     </div>
   );

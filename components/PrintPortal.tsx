@@ -7,7 +7,9 @@ import Modal from '@/components/ui/Modal';
 import { inspectPdf, reportAdvice, type PdfReport } from '@/lib/pdf-report';
 import { cx } from '@/lib/utils';
 
-type Job = { node: React.ReactNode; title: string; size: 'A4' | 'Letter' };
+export type PageSize = 'A4' | 'Letter' | 'A5';
+
+type Job = { node: React.ReactNode; title: string; size: PageSize };
 type Step = 'destination' | 'printing' | 'check';
 
 /**
@@ -51,7 +53,7 @@ export function usePrint() {
     const prevTitle = document.title;
     document.title = job.title;
     const style = document.createElement('style');
-    style.textContent = `@page { size: ${job.size === 'Letter' ? 'letter' : 'A4'}; margin: 0; }`;
+    style.textContent = `@page { size: ${job.size === 'Letter' ? 'letter' : job.size === 'A5' ? 'A5' : 'A4'}; margin: 0; }`;
     document.head.appendChild(style);
     const done = () => {
       document.title = prevTitle;
@@ -173,7 +175,7 @@ export function usePrint() {
 
   return {
     /** Resolves once the dialog is closed, so several prints can be queued. */
-    print: (node: React.ReactNode, title: string, size: 'A4' | 'Letter') => {
+    print: (node: React.ReactNode, title: string, size: PageSize) => {
       setReport(null);
       setReadError('');
       setStep('destination');

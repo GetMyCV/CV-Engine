@@ -1,8 +1,9 @@
 'use client';
 import type { ReportBundle, CvReport } from '@/lib/ats/report';
-import { CATEGORY_NOTES, gradeNote } from '@/lib/ats/report';
+import { CATEGORY_NOTES, gradeNote, paperById, type Paper } from '@/lib/ats/report';
 import { CategoryBars, CvScores, Gauge, KeywordSplit, MiniRatio, ScoreHistory, StatTile, VIZ, bandOf } from './ReportCharts';
 import Icon from '@/components/ui/Icon';
+import { cx } from '@/lib/utils';
 
 /**
  * The ATS report as a page.
@@ -25,11 +26,15 @@ import Icon from '@/components/ui/Icon';
 const prettyDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-function Sheet({ children, fresh = false }: { children: React.ReactNode; fresh?: boolean }) {
+function Sheet({ children, fresh = false, paper }: { children: React.ReactNode; fresh?: boolean; paper: Paper }) {
+  const { width } = paperById(paper);
   return (
     <section
-      className="ats-sheet mx-auto w-[794px] max-w-full bg-white px-8 py-7 text-ink shadow-sm ring-1 ring-slate-200 print:shadow-none print:ring-0"
-      style={fresh ? { breakBefore: 'page' } : undefined}
+      className={cx(
+        'ats-sheet mx-auto max-w-full bg-white text-ink shadow-sm ring-1 ring-slate-200 print:shadow-none print:ring-0',
+        paper === 'A5' ? 'px-5 py-4' : 'px-8 py-7',
+      )}
+      style={{ width, ...(fresh ? { breakBefore: 'page' as const } : {}) }}
     >
       {children}
     </section>
@@ -41,7 +46,7 @@ const Band = ({ children }: { children: React.ReactNode }) => (
   <h3 className="text-[10px] font-semibold uppercase tracking-wider text-ink-mute">{children}</h3>
 );
 
-function Header({ bundle }: { bundle: ReportBundle }) {
+function Header({ bundle, paper }: { bundle: ReportBundle; paper: Paper }) {
   const meta = [
     ['Prepared for', bundle.cvs[0]?.person || bundle.project.name],
     ['Target role', bundle.project.targetRole],
@@ -51,7 +56,7 @@ function Header({ bundle }: { bundle: ReportBundle }) {
     <header className="border-b border-slate-200 pb-3">
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0">
-          <div className="font-display text-xl font-bold leading-tight">ATS Score Report</div>
+          <div className={cx('font-display font-bold leading-tight', paper === 'A5' ? 'text-base' : 'text-xl')}>ATS Score Report</div>
           <div className="mt-0.5 text-[10px] text-ink-mute">
             {prettyDate(bundle.at)} · {bundle.cvs.length} CV{bundle.cvs.length === 1 ? '' : 's'} reviewed
             {bundle.audience === 'internal' && ' · internal copy'}
@@ -77,13 +82,14 @@ function Header({ bundle }: { bundle: ReportBundle }) {
 }
 
 /** Score, what it means, and the three counts behind it — one full-width band. */
-function Headline({ cv }: { cv: CvReport }) {
+function Headline({ cv, paper }: { cv: CvReport; paper: Paper }) {
+  const small = paper === 'A5';
   const { color, word } = bandOf(cv.report.score);
   const s = cv.report.stats;
   return (
-    <div className="mt-4 flex items-center gap-6">
+    <div className={cx('flex items-center', small ? 'mt-3 gap-4' : 'mt-4 gap-6')}>
       <div className="shrink-0">
-        <Gauge score={cv.report.score} />
+        <Gauge score={cv.report.score} size={small ? 84 : 112} />
       </div>
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
@@ -93,11 +99,11 @@ function Headline({ cv }: { cv: CvReport }) {
           {cv.report.grade !== word && <span className="text-[10px] text-ink-mute">({word} band)</span>}
         </div>
         <p className="mt-1 text-[11px] leading-snug text-ink-mute">{gradeNote(cv.report.grade)}</p>
-        <div className="mt-2.5 grid grid-cols-4 gap-2">
+        <div className={cx('mt-2.5 grid gap-2', small ? 'grid-cols-3' : 'grid-cols-4')}>
           <StatTile value={cv.counts.passed} label="passing" tone="good" />
           <StatTile value={cv.counts.warned} label="to improve" tone="warning" />
           <StatTile value={cv.counts.failed} label="to fix" tone="critical" />
-          <StatTile value={`${s.estimatedPages}p`} label={`${s.words} words`} />
+          {!small && <StatTile value={`${s.estimatedPages}p`} label={`${s.words} words`} />}
         </div>
       </div>
     </div>
@@ -105,7 +111,9 @@ function Headline({ cv }: { cv: CvReport }) {
 }
 
 /** Categories on the left, keywords and the climb on the right. */
-function Middle({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
+function Middle({ cv, bundle, paper }: { cv: CvReport; bundle: ReportBundle; paper: Paper }) {
+  const small = paper === 'A5';
+  const chartW = small ? 511 : 348;
   const s = cv.report.stats;
   const hasKeywords = bundle.keywords.length > 0;
   // The line needs two points, but the sentence only needs one earlier run —
@@ -114,28 +122,28 @@ function Middle({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
   const hasTrend = cv.trend.delta !== null && cv.trend.first !== null;
   const hasChart = cv.history.length >= 2;
   return (
-    <div className="mt-5 grid grid-cols-2 gap-6">
-      <div>
+    <div className={cx(small ? 'mt-3 space-y-3' : 'mt-5 grid grid-cols-2 gap-6')}>
+      <div className="break-inside-avoid">
         <Band>Where the score comes from</Band>
         <div className="mt-2">
-          <CategoryBars categories={cv.categories} />
+          <CategoryBars categories={cv.categories} width={chartW} />
         </div>
       </div>
-      <div className="space-y-4">
+      <div className={small ? 'space-y-3' : 'space-y-4'}>
         {hasKeywords && (
-          <div>
+          <div className="break-inside-avoid">
             <Band>Keywords from the advert</Band>
             <div className="mt-2">
-              <KeywordSplit matched={cv.report.keywords.matched.length} missing={cv.report.keywords.missing.length} />
+              <KeywordSplit matched={cv.report.keywords.matched.length} missing={cv.report.keywords.missing.length} width={chartW} />
             </div>
           </div>
         )}
         {hasTrend && (
-          <div>
+          <div className="break-inside-avoid">
             <Band>Progress</Band>
             {hasChart && (
               <div className="mt-1">
-                <ScoreHistory history={cv.history} />
+                <ScoreHistory history={cv.history} width={chartW} />
               </div>
             )}
             {cv.trend.delta !== null && cv.trend.first && (
@@ -155,8 +163,8 @@ function Middle({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
             )}
           </div>
         )}
-        {/* Always shown: it is the part a client can act on without us. */}
-        {
+        {/* A4 only: on A5 the sheet is the findings, not the commentary. */}
+        {!small && (
           <div>
             <Band>How the writing reads</Band>
             <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
@@ -167,13 +175,13 @@ function Middle({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
               A bullet carrying a figure — a percentage, a count, a sum — is the one a recruiter stops on.
             </p>
           </div>
-        }
+        )}
       </div>
     </div>
   );
 }
 
-function Priorities({ cv, audience }: { cv: CvReport; audience: ReportBundle['audience'] }) {
+function Priorities({ cv, audience, paper }: { cv: CvReport; audience: ReportBundle['audience']; paper: Paper }) {
   if (!cv.priorities.length) {
     return (
       <p className="mt-4 rounded-lg px-3 py-2 text-[11px]" style={{ background: '#ecfdf3', color: '#065f2b' }}>
@@ -182,9 +190,9 @@ function Priorities({ cv, audience }: { cv: CvReport; audience: ReportBundle['au
     );
   }
   return (
-    <div className="mt-5">
+    <div className={paper === 'A5' ? 'mt-3' : 'mt-5'}>
       <Band>What to fix, most important first</Band>
-      <ol className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2">
+      <ol className={cx('mt-2 grid gap-x-6 gap-y-2', paper === 'A5' ? 'grid-cols-1' : 'grid-cols-2')}>
         {cv.priorities.map((c, i) => (
           <li key={c.id} className="flex gap-2 break-inside-avoid">
             <span
@@ -306,30 +314,33 @@ function Internals({ cv }: { cv: CvReport }) {
 }
 
 /** Everything one CV gets, whether it is the only one or one of six. */
-function CvBody({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
+function CvBody({ cv, bundle, paper }: { cv: CvReport; bundle: ReportBundle; paper: Paper }) {
+  // A5 keeps the findings and leaves out the bands that explain and reassure,
+  // which is how one CV lands on one sheet without anything being trimmed.
+  const full = paper === 'A4';
   return (
     <>
-      <Headline cv={cv} />
-      <Middle cv={cv} bundle={bundle} />
-      <Priorities cv={cv} audience={bundle.audience} />
+      <Headline cv={cv} paper={paper} />
+      <Middle cv={cv} bundle={bundle} paper={paper} />
+      <Priorities cv={cv} audience={bundle.audience} paper={paper} />
       <MissingWords cv={cv} />
-      {bundle.audience === 'client' && <Strengths cv={cv} />}
-      {bundle.audience === 'client' && <WhatWasChecked cv={cv} />}
+      {full && bundle.audience === 'client' && <Strengths cv={cv} />}
+      {full && bundle.audience === 'client' && <WhatWasChecked cv={cv} />}
       {bundle.audience === 'internal' && <Internals cv={cv} />}
     </>
   );
 }
 
-export default function AtsReportSheet({ bundle }: { bundle: ReportBundle }) {
+export default function AtsReportSheet({ bundle, paper = 'A4' }: { bundle: ReportBundle; paper?: Paper }) {
   const single = bundle.cvs.length === 1;
   const ranked = [...bundle.cvs].sort((a, b) => b.report.score - a.report.score);
 
   return (
     <div className="ats-report space-y-6 print:space-y-0" style={{ printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
-      <Sheet>
-        <Header bundle={bundle} />
+      <Sheet paper={paper}>
+        <Header bundle={bundle} paper={paper} />
         {single && bundle.cvs[0] ? (
-          <CvBody cv={bundle.cvs[0]} bundle={bundle} />
+          <CvBody cv={bundle.cvs[0]} bundle={bundle} paper={paper} />
         ) : (
           <>
             <div className="mt-4 flex items-center gap-6">
@@ -359,7 +370,7 @@ export default function AtsReportSheet({ bundle }: { bundle: ReportBundle }) {
             <div className="mt-5">
               <Band>Score by CV</Band>
               <div className="mt-2">
-                <CvScores rows={ranked.map((c) => ({ label: c.title, score: c.report.score }))} />
+                <CvScores rows={ranked.map((c) => ({ label: c.title, score: c.report.score }))} width={paperById(paper).width - (paper === 'A5' ? 40 : 64)} />
               </div>
             </div>
           </>
@@ -368,7 +379,7 @@ export default function AtsReportSheet({ bundle }: { bundle: ReportBundle }) {
 
       {!single &&
         bundle.cvs.map((cv) => (
-          <Sheet key={cv.docId} fresh>
+          <Sheet key={cv.docId} fresh paper={paper}>
             <header className="flex items-start justify-between gap-6 border-b border-slate-200 pb-2">
               <div className="min-w-0">
                 <h2 className="font-display text-base font-bold leading-tight">{cv.title}</h2>
@@ -379,7 +390,7 @@ export default function AtsReportSheet({ bundle }: { bundle: ReportBundle }) {
               </div>
               <div className="shrink-0 text-right text-[10px] text-ink-mute">{prettyDate(bundle.at)}</div>
             </header>
-            <CvBody cv={cv} bundle={bundle} />
+            <CvBody cv={cv} bundle={bundle} paper={paper} />
           </Sheet>
         ))}
     </div>

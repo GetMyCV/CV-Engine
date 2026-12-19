@@ -370,7 +370,7 @@ function ProjectView({ user, repo }: { user: AuthUser; repo: Repo }) {
           project={project}
           docs={docs}
           onClose={() => setScoring(false)}
-          onPrint={(node, name) => print(node, name, 'A4')}
+          onPrint={(node, name, paper) => print(node, name, paper)}
           onRecord={recordScores}
         />
       )}
