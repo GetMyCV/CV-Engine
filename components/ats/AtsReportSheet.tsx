@@ -36,7 +36,7 @@ const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { d
 function Sheet({ children, fresh = false }: { children: React.ReactNode; fresh?: boolean }) {
   return (
     <section
-      className="ats-sheet mx-auto w-full max-w-[794px] bg-white p-10 text-ink shadow-sm ring-1 ring-slate-200 print:shadow-none print:ring-0"
+      className="ats-sheet mx-auto w-[794px] max-w-full bg-white p-10 text-ink shadow-sm ring-1 ring-slate-200 print:shadow-none print:ring-0"
       style={fresh ? { breakBefore: 'page' } : undefined}
     >
       {children}
@@ -72,9 +72,9 @@ function Meta({ bundle }: { bundle: ReportBundle }) {
   return (
     <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1 text-[11px]">
       {rows.map(([k, v]) => (
-        <div key={k} className="flex gap-2">
+        <div key={k} className="flex min-w-0 gap-2">
           <dt className="w-24 shrink-0 text-ink-mute">{k}</dt>
-          <dd className="font-medium">{v}</dd>
+          <dd className="min-w-0 flex-1 break-words font-medium">{v}</dd>
         </div>
       ))}
     </dl>
@@ -99,7 +99,7 @@ function Comparison({ bundle }: { bundle: ReportBundle }) {
         <tbody>
           {bundle.cvs.map((cv) => (
             <tr key={cv.docId} className="border-b border-slate-100">
-              <td className="py-1.5 pr-2">{cv.title}</td>
+              <td className="max-w-[280px] break-words py-1.5 pr-2">{cv.title}</td>
               <td className={cx('py-1.5 font-bold', band(cv.report.score).text)}>{cv.report.score}</td>
               <td className="py-1.5">{cv.report.grade}</td>
               <td className="py-1.5">{cv.priorities.length || '—'}</td>
@@ -129,7 +129,7 @@ function Bars({ cv }: { cv: CvReport }) {
       <div className="mt-2 space-y-1.5">
         {cv.categories.map((c) => (
           <div key={c.category} className="flex items-center gap-3 text-[11px]">
-            <div className="w-40 shrink-0">{c.category}</div>
+            <div className="w-40 shrink-0 break-words">{c.category}</div>
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
               <div className={cx('h-full rounded-full', band(c.percent).bar)} style={{ width: `${c.percent}%` }} />
             </div>
@@ -303,7 +303,7 @@ function Strengths({ cv }: { cv: CvReport }) {
   return (
     <div className="mt-5 break-inside-avoid">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">Already working</h3>
-      <ul className="mt-2 grid gap-1 text-[11px] sm:grid-cols-2">
+      <ul className="mt-2 grid grid-cols-2 gap-1 text-[11px]">
         {cv.strengths.map((c) => (
           <li key={c.id} className="flex items-start gap-1.5">
             <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
@@ -321,7 +321,7 @@ function Internals({ cv }: { cv: CvReport }) {
   return (
     <div className="mt-6 border-t border-slate-200 pt-4 break-inside-avoid">
       <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">Internal — every check</h3>
-      <ul className="mt-2 grid gap-x-6 gap-y-0.5 text-[10px] sm:grid-cols-2">
+      <ul className="mt-2 grid grid-cols-2 gap-x-6 gap-y-0.5 text-[10px]">
         {cv.checks.map((c) => (
           <li key={c.id} className="flex items-baseline gap-1.5">
             <span
