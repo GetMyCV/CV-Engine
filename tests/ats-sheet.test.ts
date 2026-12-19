@@ -24,11 +24,39 @@ test('nothing inside the sheet changes with the size of the screen', () => {
   assert.deepEqual(offenders, [], 'use a layout that works at page width instead');
 });
 
-test('long names and titles wrap inside their own box', () => {
+test('a long name has somewhere to go instead of the next column', () => {
   // A client called "Jathurshaa Singarajah" in a cell sized for "Ayesha" is
-  // what ran the two columns of the details block together.
-  for (const marker of ['min-w-0 flex-1 break-words font-medium', 'break-words py-1.5 pr-2']) {
-    assert.ok(sheet.includes(marker), `missing wrap guard: ${marker}`);
+  // what ran the two columns of the details block together. The header details
+  // are now a wrapping row, not a grid of fixed-width label columns.
+  assert.match(sheet, /flex flex-wrap gap-x-5/, 'the header details wrap');
+  assert.doesNotMatch(sheet, /w-24 shrink-0/, 'a fixed label column beside free text is what collided');
+  assert.ok(sheet.includes('min-w-0'), 'and flex children can shrink rather than overflow');
+});
+
+test('chart labels are cut to fit rather than drawn past the plot', () => {
+  // SVG text does not wrap and does not clip: a long category or CV title
+  // would simply be painted over whatever sits beside it.
+  const charts = readFileSync(new URL('../components/ats/ReportCharts.tsx', import.meta.url), 'utf8');
+  assert.match(charts, /c\.category\.length > \d+ \?/, 'category labels are truncated');
+  assert.match(charts, /r\.label\.length > \d+ \?/, 'CV titles in the comparison are truncated');
+  // A segment label only goes inside the segment when it fits.
+  assert.match(charts, /const fits = /, 'and an in-bar label is only drawn when it fits');
+});
+
+test('the charts keep their colour when printed', () => {
+  // Chromium drops background fills in print unless told otherwise, which
+  // would leave every bar and the gauge blank on the PDF.
+  assert.match(sheet, /printColorAdjust: 'exact'/);
+  assert.match(sheet, /WebkitPrintColorAdjust: 'exact'/);
+});
+
+test('status colour is never the only thing carrying the meaning', () => {
+  const charts = readFileSync(new URL('../components/ats/ReportCharts.tsx', import.meta.url), 'utf8');
+  // Each tile takes a label, and the bands are named as well as coloured, so a
+  // black-and-white print and a red/green reader get the same report.
+  assert.match(charts, /label: string/, 'tiles carry a word');
+  for (const word of ['Excellent', 'Good', 'Needs work', 'Poor']) {
+    assert.ok(charts.includes(`word: '${word}'`), `the ${word} band is named, not just coloured`);
   }
 });
 

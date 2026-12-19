@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUDIENCES,
+  CATEGORY_NOTES,
   buildCvReport,
   buildReport,
   categoryScores,
@@ -257,4 +258,27 @@ test('a client report over several CVs says what is working for each of them', (
     'client',
   );
   for (const cv of bundle.cvs) assert.ok(cv.strengths.length > 0, `${cv.title} has strengths to show`);
+});
+
+test('the tiles count the weighted checks, not the notes', () => {
+  const r = buildCvReport(doc(normalizeCv(sampleCv('international'))), project, 'client');
+  const { passed, warned, failed } = r.counts;
+  assert.equal(passed + warned + failed, r.report.checks.filter((c) => c.weight > 0).length, 'every weighted check lands in exactly one tile');
+  assert.equal(
+    warned + failed,
+    priorityChecks(r.report.checks.filter((c) => c.weight > 0)).length,
+    'and the two that need work add up to the fix list',
+  );
+});
+
+test('every category the report can show says what it looks at', () => {
+  // A client handed "Structure & sections 100%" asks what was measured. A
+  // category with no note would print a bare heading and a dash.
+  const seen = buildCvReport(doc(normalizeCv(sampleCv('international'))), project, 'client').categories;
+  assert.ok(seen.length >= 5, `the sample exercises most categories (${seen.length})`);
+  for (const c of seen) {
+    const note = CATEGORY_NOTES[c.category];
+    assert.ok(note && note.length > 40, `${c.category} has a real explanation`);
+    assert.doesNotMatch(note, /\bweight|\bcheck id|\bATS score\b/i, `${c.category} is written for a client`);
+  }
 });

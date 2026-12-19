@@ -1,42 +1,34 @@
 'use client';
 import type { ReportBundle, CvReport } from '@/lib/ats/report';
-import { gradeNote } from '@/lib/ats/report';
-import { ScoreRing } from '@/components/ats/AtsPanel';
+import { CATEGORY_NOTES, gradeNote } from '@/lib/ats/report';
+import { CategoryBars, CvScores, Gauge, KeywordSplit, MiniRatio, ScoreHistory, StatTile, VIZ, bandOf } from './ReportCharts';
 import Icon from '@/components/ui/Icon';
-import { cx } from '@/lib/utils';
 
 /**
  * The ATS report as a page.
  *
- * One component for the screen and for the print window, so what is read on
- * screen is what comes out of Save as PDF. It is laid out as sheets rather
- * than one long column: a page break between CVs is the difference between a
- * report and a printout.
+ * One component for the screen and the print window, laid out once at the
+ * width of a printed page and scaled to whatever shows it, so the preview is
+ * the PDF rather than a reflowed version of it. There are no viewport
+ * breakpoints in here for that reason — a `sm:` class would make a phone
+ * produce a different PDF from a laptop.
  *
- * Every colour is also stated in words or a number. A report printed in black
- * and white, or read by someone who cannot separate red from green, has to say
- * the same thing.
+ * It is built in bands across the full width rather than one column down the
+ * middle: a column of short paragraphs on A4 leaves most of the paper empty,
+ * and empty paper reads as "there was not much to say".
+ *
+ * Every colour is also said in a word or a number. A report printed in black
+ * and white, or read by someone who cannot separate red from green, has to
+ * carry the same meaning.
  */
 
-const band = (score: number) =>
-  score >= 85
-    ? { text: 'text-emerald-700', bg: 'bg-emerald-50', bar: 'bg-emerald-500' }
-    : score >= 70
-      ? { text: 'text-blue-700', bg: 'bg-blue-50', bar: 'bg-blue-500' }
-      : score >= 50
-        ? { text: 'text-amber-700', bg: 'bg-amber-50', bar: 'bg-amber-500' }
-        : { text: 'text-red-700', bg: 'bg-red-50', bar: 'bg-red-500' };
-
-const prettyDate = (iso: string) =>
-  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-
+const prettyDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-/** One A4-width sheet. `break` starts it on a fresh page when printed. */
 function Sheet({ children, fresh = false }: { children: React.ReactNode; fresh?: boolean }) {
   return (
     <section
-      className="ats-sheet mx-auto w-[794px] max-w-full bg-white p-10 text-ink shadow-sm ring-1 ring-slate-200 print:shadow-none print:ring-0"
+      className="ats-sheet mx-auto w-[794px] max-w-full bg-white px-8 py-7 text-ink shadow-sm ring-1 ring-slate-200 print:shadow-none print:ring-0"
       style={fresh ? { breakBefore: 'page' } : undefined}
     >
       {children}
@@ -44,168 +36,172 @@ function Sheet({ children, fresh = false }: { children: React.ReactNode; fresh?:
   );
 }
 
+/** A band heading: small, quiet, and never taking a line to itself for nothing. */
+const Band = ({ children }: { children: React.ReactNode }) => (
+  <h3 className="text-[10px] font-semibold uppercase tracking-wider text-ink-mute">{children}</h3>
+);
+
 function Header({ bundle }: { bundle: ReportBundle }) {
+  const meta = [
+    ['Prepared for', bundle.cvs[0]?.person || bundle.project.name],
+    ['Target role', bundle.project.targetRole],
+    ['Employer', bundle.project.company],
+  ].filter(([, v]) => v);
   return (
-    <header className="flex items-start justify-between border-b border-slate-200 pb-4">
-      <div>
-        <div className="font-display text-xl font-bold">ATS Score Report</div>
-        <div className="mt-0.5 text-[11px] text-ink-mute">
-          {prettyDate(bundle.at)}
-          {bundle.audience === 'internal' && ' · internal copy'}
+    <header className="border-b border-slate-200 pb-3">
+      <div className="flex items-start justify-between gap-6">
+        <div className="min-w-0">
+          <div className="font-display text-xl font-bold leading-tight">ATS Score Report</div>
+          <div className="mt-0.5 text-[10px] text-ink-mute">
+            {prettyDate(bundle.at)} · {bundle.cvs.length} CV{bundle.cvs.length === 1 ? '' : 's'} reviewed
+            {bundle.audience === 'internal' && ' · internal copy'}
+          </div>
+        </div>
+        <div className="shrink-0 text-right text-[10px] leading-tight text-ink-mute">
+          <div className="text-[11px] font-semibold text-ink">CV Engine</div>
+          Applicant tracking review
         </div>
       </div>
-      <div className="text-right text-[11px] text-ink-mute">
-        <div className="font-semibold text-ink">CV Engine</div>
-        <div>Applicant tracking review</div>
-      </div>
+      {meta.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-[10px]">
+          {meta.map(([k, v]) => (
+            <span key={k} className="min-w-0">
+              <span className="text-ink-mute">{k}: </span>
+              <span className="font-medium">{v}</span>
+            </span>
+          ))}
+        </div>
+      )}
     </header>
   );
 }
 
-function Meta({ bundle }: { bundle: ReportBundle }) {
-  const rows = [
-    ['Prepared for', bundle.cvs[0]?.person || bundle.project.name],
-    ['Target role', bundle.project.targetRole],
-    ['Employer', bundle.project.company],
-    ['CVs reviewed', String(bundle.cvs.length)],
-  ].filter(([, v]) => v);
+/** Score, what it means, and the three counts behind it — one full-width band. */
+function Headline({ cv }: { cv: CvReport }) {
+  const { color, word } = bandOf(cv.report.score);
+  const s = cv.report.stats;
   return (
-    <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1 text-[11px]">
-      {rows.map(([k, v]) => (
-        <div key={k} className="flex min-w-0 gap-2">
-          <dt className="w-24 shrink-0 text-ink-mute">{k}</dt>
-          <dd className="min-w-0 flex-1 break-words font-medium">{v}</dd>
+    <div className="mt-4 flex items-center gap-6">
+      <div className="shrink-0">
+        <Gauge score={cv.report.score} />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline gap-2">
+          <span className="text-base font-bold" style={{ color }}>
+            {cv.report.grade}
+          </span>
+          {cv.report.grade !== word && <span className="text-[10px] text-ink-mute">({word} band)</span>}
         </div>
-      ))}
-    </dl>
-  );
-}
-
-/** The comparison table, which only earns its place with more than one CV. */
-function Comparison({ bundle }: { bundle: ReportBundle }) {
-  if (bundle.cvs.length < 2) return null;
-  return (
-    <div className="mt-6">
-      <h2 className="text-sm font-semibold">At a glance</h2>
-      <table className="mt-2 w-full border-collapse text-[11px]">
-        <thead>
-          <tr className="border-b border-slate-200 text-left text-ink-mute">
-            <th className="py-1 font-medium">CV</th>
-            <th className="py-1 font-medium">Score</th>
-            <th className="py-1 font-medium">Rating</th>
-            <th className="py-1 font-medium">To fix</th>
-          </tr>
-        </thead>
-        <tbody>
-          {bundle.cvs.map((cv) => (
-            <tr key={cv.docId} className="border-b border-slate-100">
-              <td className="max-w-[280px] break-words py-1.5 pr-2">{cv.title}</td>
-              <td className={cx('py-1.5 font-bold', band(cv.report.score).text)}>{cv.report.score}</td>
-              <td className="py-1.5">{cv.report.grade}</td>
-              <td className="py-1.5">{cv.priorities.length || '—'}</td>
-            </tr>
-          ))}
-          <tr>
-            <td className="py-1.5 pr-2 font-medium">Average</td>
-            <td className="py-1.5 font-bold">{bundle.average}</td>
-            <td className="py-1.5" colSpan={2} />
-          </tr>
-        </tbody>
-      </table>
-      {bundle.best && bundle.worst && bundle.best.report.score !== bundle.worst.report.score && (
-        <p className="mt-2 text-[11px] text-ink-mute">
-          Strongest: <span className="font-medium text-ink">{bundle.best.title}</span>. Weakest:{' '}
-          <span className="font-medium text-ink">{bundle.worst.title}</span>, {bundle.best.report.score - bundle.worst.report.score} points behind.
-        </p>
-      )}
-    </div>
-  );
-}
-
-function Bars({ cv }: { cv: CvReport }) {
-  return (
-    <div className="mt-5">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">Where the score comes from</h3>
-      <div className="mt-2 space-y-1.5">
-        {cv.categories.map((c) => (
-          <div key={c.category} className="flex items-center gap-3 text-[11px]">
-            <div className="w-40 shrink-0 break-words">{c.category}</div>
-            <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100">
-              <div className={cx('h-full rounded-full', band(c.percent).bar)} style={{ width: `${c.percent}%` }} />
-            </div>
-            <div className="w-10 shrink-0 text-right font-semibold tabular-nums">{c.percent}%</div>
-            <div className="w-20 shrink-0 text-right text-ink-mute">
-              {c.failed > 0 ? `${c.failed} to fix` : c.warned > 0 ? `${c.warned} to improve` : 'all clear'}
-            </div>
-          </div>
-        ))}
+        <p className="mt-1 text-[11px] leading-snug text-ink-mute">{gradeNote(cv.report.grade)}</p>
+        <div className="mt-2.5 grid grid-cols-4 gap-2">
+          <StatTile value={cv.counts.passed} label="passing" tone="good" />
+          <StatTile value={cv.counts.warned} label="to improve" tone="warning" />
+          <StatTile value={cv.counts.failed} label="to fix" tone="critical" />
+          <StatTile value={`${s.estimatedPages}p`} label={`${s.words} words`} />
+        </div>
       </div>
     </div>
   );
 }
 
-function Trend({ cv }: { cv: CvReport }) {
-  if (cv.history.length < 1 || cv.trend.delta === null || !cv.trend.first) return null;
-  const up = cv.trend.delta > 0;
-  const flat = cv.trend.delta === 0;
+/** Categories on the left, keywords and the climb on the right. */
+function Middle({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
+  const s = cv.report.stats;
+  const hasKeywords = bundle.keywords.length > 0;
+  // The line needs two points, but the sentence only needs one earlier run —
+  // "+26 since 3 Dec" is the whole reason the history is kept, and gating the
+  // band on the chart hid it after the very first report.
+  const hasTrend = cv.trend.delta !== null && cv.trend.first !== null;
+  const hasChart = cv.history.length >= 2;
   return (
-    <div className="mt-5 rounded-xl border border-slate-200 p-3">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">Progress</h3>
-      <p className="mt-1 text-[11px]">
-        {flat ? (
-          <>Unchanged at {cv.report.score} since {shortDate(cv.trend.first.at)}.</>
-        ) : (
-          <>
-            <span className={cx('font-bold', up ? 'text-emerald-700' : 'text-red-700')}>
-              {up ? '+' : ''}
-              {cv.trend.delta} points
-            </span>{' '}
-            since {shortDate(cv.trend.first.at)}, up from {cv.trend.first.score}.
-          </>
+    <div className="mt-5 grid grid-cols-2 gap-6">
+      <div>
+        <Band>Where the score comes from</Band>
+        <div className="mt-2">
+          <CategoryBars categories={cv.categories} />
+        </div>
+      </div>
+      <div className="space-y-4">
+        {hasKeywords && (
+          <div>
+            <Band>Keywords from the advert</Band>
+            <div className="mt-2">
+              <KeywordSplit matched={cv.report.keywords.matched.length} missing={cv.report.keywords.missing.length} />
+            </div>
+          </div>
         )}
-      </p>
-      {cv.history.length > 1 && (
-        <ol className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-ink-mute">
-          {cv.history.map((h) => (
-            <li key={h.at}>
-              {shortDate(h.at)} <span className="font-semibold text-ink">{h.score}</span>
-            </li>
-          ))}
-        </ol>
-      )}
+        {hasTrend && (
+          <div>
+            <Band>Progress</Band>
+            {hasChart && (
+              <div className="mt-1">
+                <ScoreHistory history={cv.history} />
+              </div>
+            )}
+            {cv.trend.delta !== null && cv.trend.first && (
+              <p className="text-[10px] text-ink-mute">
+                {cv.trend.delta === 0 ? (
+                  <>Unchanged since {shortDate(cv.trend.first.at)}.</>
+                ) : (
+                  <>
+                    <span className="font-bold" style={{ color: cv.trend.delta > 0 ? VIZ.good : VIZ.critical }}>
+                      {cv.trend.delta > 0 ? '+' : ''}
+                      {cv.trend.delta} points
+                    </span>{' '}
+                    since {shortDate(cv.trend.first.at)}.
+                  </>
+                )}
+              </p>
+            )}
+          </div>
+        )}
+        {/* Always shown: it is the part a client can act on without us. */}
+        {
+          <div>
+            <Band>How the writing reads</Band>
+            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2">
+              <MiniRatio value={s.quantified} of={s.bullets} label="Bullets with a number" width={140} />
+              <MiniRatio value={s.actionVerbs} of={s.bullets} label="Bullets opening on a verb" width={140} />
+            </div>
+            <p className="mt-2 text-[10px] leading-snug text-ink-mute">
+              A bullet carrying a figure — a percentage, a count, a sum — is the one a recruiter stops on.
+            </p>
+          </div>
+        }
+      </div>
     </div>
   );
 }
 
 function Priorities({ cv, audience }: { cv: CvReport; audience: ReportBundle['audience'] }) {
   if (!cv.priorities.length) {
-    return <p className="mt-5 rounded-xl bg-emerald-50 p-3 text-[11px] text-emerald-800">Nothing is holding this CV back.</p>;
+    return (
+      <p className="mt-4 rounded-lg px-3 py-2 text-[11px]" style={{ background: '#ecfdf3', color: '#065f2b' }}>
+        Nothing is holding this CV back — every check either passes or is a note.
+      </p>
+    );
   }
   return (
     <div className="mt-5">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">
-        What to fix, most important first
-      </h3>
-      <ol className="mt-2 space-y-2">
+      <Band>What to fix, most important first</Band>
+      <ol className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2">
         {cv.priorities.map((c, i) => (
           <li key={c.id} className="flex gap-2 break-inside-avoid">
             <span
-              className={cx(
-                'mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9px] font-bold',
-                c.status === 'fail' ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700',
-              )}
+              className="mt-px grid h-4 w-4 shrink-0 place-items-center rounded-full text-[9px] font-bold text-white"
+              style={{ background: c.status === 'fail' ? VIZ.critical : VIZ.warning, color: c.status === 'fail' ? '#ffffff' : '#0b0b0b' }}
             >
               {i + 1}
             </span>
-            <div>
-              <div className="text-[11px] font-semibold">
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-semibold leading-snug">
                 {c.label}
-                <span className="ml-2 font-normal text-ink-mute">{c.status === 'fail' ? 'fix this' : 'worth improving'}</span>
-                {audience === 'internal' && c.weight > 0 && (
-                  <span className="ml-2 font-normal text-ink-mute">· {c.weight} pts</span>
-                )}
+                <span className="ml-1.5 font-normal text-ink-mute">
+                  {c.status === 'fail' ? 'fix' : 'improve'}
+                  {audience === 'internal' && c.weight > 0 ? ` · ${c.weight} pts` : ''}
+                </span>
               </div>
-              <div className="text-[11px] text-ink-mute">{c.detail}</div>
+              <div className="text-[10px] leading-snug text-ink-mute">{c.detail}</div>
             </div>
           </li>
         ))}
@@ -214,139 +210,178 @@ function Priorities({ cv, audience }: { cv: CvReport; audience: ReportBundle['au
   );
 }
 
-function Keywords({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
-  if (!bundle.keywords.length) return null;
-  const k = cv.report.keywords;
+function MissingWords({ cv }: { cv: CvReport }) {
+  const missing = cv.report.keywords.missing;
+  if (!missing.length) return null;
   return (
-    <div className="mt-5 break-inside-avoid">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">
-        Keywords from the job description — {k.percent}% matched
-      </h3>
-      <div className="mt-2 space-y-2 text-[11px]">
-        <div>
-          <div className="font-medium text-emerald-700">Found ({k.matched.length})</div>
-          <div className="text-ink-mute">{k.matched.join(' · ') || 'None yet.'}</div>
-        </div>
-        <div>
-          <div className="font-medium text-red-700">Missing ({k.missing.length})</div>
-          <div className="text-ink-mute">{k.missing.join(' · ') || 'None — every keyword appears.'}</div>
-        </div>
+    <div className="mt-4 break-inside-avoid">
+      <Band>Words the advert uses that this CV does not</Band>
+      <div className="mt-1.5 flex flex-wrap gap-1">
+        {missing.map((k) => (
+          <span key={k} className="rounded border px-1.5 py-0.5 text-[10px]" style={{ borderColor: VIZ.missing, color: '#9a3d10' }}>
+            {k}
+          </span>
+        ))}
       </div>
+      <p className="mt-1.5 text-[10px] text-ink-mute">
+        Work the true ones into a bullet where they already describe what was done. Added anywhere else, a screener sees
+        the word and a reader sees padding.
+      </p>
     </div>
   );
 }
 
-export default function AtsReportSheet({ bundle }: { bundle: ReportBundle }) {
-  const single = bundle.cvs.length === 1;
+function Strengths({ cv }: { cv: CvReport }) {
+  if (!cv.strengths.length) return null;
   return (
-    <div className="ats-report space-y-6 print:space-y-0">
-      <Sheet>
-        <Header bundle={bundle} />
-        <Meta bundle={bundle} />
-
-        {single && bundle.cvs[0] ? (
-          <>
-            <div className="mt-6 flex items-center gap-5">
-              <ScoreRing score={bundle.cvs[0].report.score} size={104} />
-              <div>
-                <div className={cx('text-lg font-bold', band(bundle.cvs[0].report.score).text)}>
-                  {bundle.cvs[0].report.grade}
-                </div>
-                <p className="mt-0.5 max-w-sm text-[11px] text-ink-mute">{gradeNote(bundle.cvs[0].report.grade)}</p>
-              </div>
-            </div>
-            <Bars cv={bundle.cvs[0]} />
-            <Trend cv={bundle.cvs[0]} />
-            <Priorities cv={bundle.cvs[0]} audience={bundle.audience} />
-            <Keywords cv={bundle.cvs[0]} bundle={bundle} />
-            {bundle.audience === 'client' && <Strengths cv={bundle.cvs[0]} />}
-            {bundle.audience === 'internal' && <Internals cv={bundle.cvs[0]} />}
-          </>
-        ) : (
-          <Comparison bundle={bundle} />
-        )}
-      </Sheet>
-
-      {/* One sheet per CV when the report covers several. */}
-      {!single &&
-        bundle.cvs.map((cv) => (
-          <Sheet key={cv.docId} fresh>
-            <header className="flex items-start justify-between border-b border-slate-200 pb-3">
-              <div>
-                <h2 className="font-display text-base font-bold">{cv.title}</h2>
-                <div className="text-[11px] text-ink-mute">
-                  {cv.person}
-                  {cv.role ? ` — ${cv.role}` : ''}
-                </div>
-              </div>
-              <ScoreRing score={cv.report.score} size={56} />
-            </header>
-            <p className="mt-3 text-[11px] text-ink-mute">{gradeNote(cv.report.grade)}</p>
-            <Bars cv={cv} />
-            <Trend cv={cv} />
-            <Priorities cv={cv} audience={bundle.audience} />
-            <Keywords cv={cv} bundle={bundle} />
-            {bundle.audience === 'client' && <Strengths cv={cv} />}
-            {bundle.audience === 'internal' && <Internals cv={cv} />}
-          </Sheet>
+    <div className="mt-4 break-inside-avoid">
+      <Band>Already working</Band>
+      <ul className="mt-1.5 grid grid-cols-3 gap-x-4 gap-y-1 text-[10px]">
+        {cv.strengths.map((c) => (
+          <li key={c.id} className="flex items-start gap-1">
+            <span className="mt-0.5 shrink-0" style={{ color: VIZ.good }}>
+              <Icon name="check" className="h-2.5 w-2.5" />
+            </span>
+            <span className="leading-snug">{c.label}</span>
+          </li>
         ))}
+      </ul>
     </div>
   );
 }
 
 /**
- * What is already working. Client copies only: an internal report is a list of
- * things to change, and the reassurance would be in the way.
+ * What the six categories mean. A client handed a number asks what was
+ * measured, and it closes a page that would otherwise end halfway down.
  */
-function Strengths({ cv }: { cv: CvReport }) {
-  if (!cv.strengths.length) return null;
+function WhatWasChecked({ cv }: { cv: CvReport }) {
   return (
-    <div className="mt-5 break-inside-avoid">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">Already working</h3>
-      <ul className="mt-2 grid grid-cols-2 gap-1 text-[11px]">
-        {cv.strengths.map((c) => (
-          <li key={c.id} className="flex items-start gap-1.5">
-            <Icon name="check" className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600" />
-            <span>{c.label}</span>
-          </li>
+    <div className="mt-5 break-inside-avoid border-t border-slate-200 pt-3">
+      <Band>What was checked</Band>
+      <dl className="mt-1.5 grid grid-cols-2 gap-x-6 gap-y-1.5">
+        {cv.categories.map((c) => (
+          <div key={c.category} className="text-[10px] leading-snug">
+            <dt className="inline font-semibold">{c.category}</dt>
+            <dd className="inline text-ink-mute"> — {CATEGORY_NOTES[c.category]}</dd>
+          </div>
         ))}
-      </ul>
+      </dl>
+      <p className="mt-2 text-[10px] text-ink-mute">
+        Each check carries a weight, and the score is the weight earned out of the weight available. A warning counts
+        half. The checks are the ones applicant tracking systems and recruiters apply in practice, not a guess at any
+        one employer&rsquo;s settings.
+      </p>
     </div>
   );
 }
 
-/** The parts only we read: every check, and the counts behind the content score. */
 function Internals({ cv }: { cv: CvReport }) {
   const s = cv.report.stats;
   return (
-    <div className="mt-6 border-t border-slate-200 pt-4 break-inside-avoid">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-ink-mute">Internal — every check</h3>
-      <ul className="mt-2 grid grid-cols-2 gap-x-6 gap-y-0.5 text-[10px]">
+    <div className="mt-5 break-inside-avoid border-t border-slate-200 pt-3">
+      <Band>Internal — every check</Band>
+      <ul className="mt-1.5 grid grid-cols-3 gap-x-5 gap-y-0.5 text-[9.5px]">
         {cv.checks.map((c) => (
-          <li key={c.id} className="flex items-baseline gap-1.5">
+          <li key={c.id} className="flex items-baseline gap-1">
             <span
-              className={cx(
-                'w-10 shrink-0 font-semibold uppercase',
-                c.status === 'pass'
-                  ? 'text-emerald-700'
-                  : c.status === 'warn'
-                    ? 'text-amber-700'
-                    : c.status === 'fail'
-                      ? 'text-red-700'
-                      : 'text-ink-mute',
-              )}
+              className="w-8 shrink-0 font-semibold uppercase"
+              style={{
+                color:
+                  c.status === 'pass' ? VIZ.good : c.status === 'warn' ? '#8a6100' : c.status === 'fail' ? VIZ.critical : VIZ.muted,
+              }}
             >
               {c.status}
             </span>
-            <span className="flex-1">{c.label}</span>
+            <span className="min-w-0 flex-1 leading-snug">{c.label}</span>
             {c.weight > 0 && <span className="shrink-0 text-ink-mute">{c.weight}</span>}
           </li>
         ))}
       </ul>
-      <p className="mt-3 text-[10px] text-ink-mute">
+      <p className="mt-2 text-[9.5px] text-ink-mute">
         {s.words} words · {s.bullets} bullets · {s.quantified} quantified · {s.actionVerbs} action verbs ·{' '}
-        {s.estimatedPages} page{s.estimatedPages === 1 ? '' : 's'}
+        {s.estimatedPages} page{s.estimatedPages === 1 ? '' : 's'} · keyword match {cv.report.keywords.percent}%
       </p>
+    </div>
+  );
+}
+
+/** Everything one CV gets, whether it is the only one or one of six. */
+function CvBody({ cv, bundle }: { cv: CvReport; bundle: ReportBundle }) {
+  return (
+    <>
+      <Headline cv={cv} />
+      <Middle cv={cv} bundle={bundle} />
+      <Priorities cv={cv} audience={bundle.audience} />
+      <MissingWords cv={cv} />
+      {bundle.audience === 'client' && <Strengths cv={cv} />}
+      {bundle.audience === 'client' && <WhatWasChecked cv={cv} />}
+      {bundle.audience === 'internal' && <Internals cv={cv} />}
+    </>
+  );
+}
+
+export default function AtsReportSheet({ bundle }: { bundle: ReportBundle }) {
+  const single = bundle.cvs.length === 1;
+  const ranked = [...bundle.cvs].sort((a, b) => b.report.score - a.report.score);
+
+  return (
+    <div className="ats-report space-y-6 print:space-y-0" style={{ printColorAdjust: 'exact', WebkitPrintColorAdjust: 'exact' }}>
+      <Sheet>
+        <Header bundle={bundle} />
+        {single && bundle.cvs[0] ? (
+          <CvBody cv={bundle.cvs[0]} bundle={bundle} />
+        ) : (
+          <>
+            <div className="mt-4 flex items-center gap-6">
+              <div className="shrink-0">
+                <Gauge score={bundle.average} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-base font-bold">Average across {bundle.cvs.length} CVs</div>
+                <p className="mt-1 text-[11px] leading-snug text-ink-mute">
+                  {bundle.best && bundle.worst && bundle.best.report.score !== bundle.worst.report.score ? (
+                    <>
+                      Strongest is <span className="font-semibold text-ink">{bundle.best.title}</span> at{' '}
+                      {bundle.best.report.score}; weakest is <span className="font-semibold text-ink">{bundle.worst.title}</span> at{' '}
+                      {bundle.worst.report.score}, {bundle.best.report.score - bundle.worst.report.score} points behind.
+                    </>
+                  ) : (
+                    <>Every CV in this report scores the same.</>
+                  )}
+                </p>
+                <div className="mt-2.5 grid grid-cols-3 gap-2">
+                  <StatTile value={bundle.cvs.reduce((n, c) => n + c.counts.passed, 0)} label="checks passing" tone="good" />
+                  <StatTile value={bundle.cvs.reduce((n, c) => n + c.counts.warned, 0)} label="to improve" tone="warning" />
+                  <StatTile value={bundle.cvs.reduce((n, c) => n + c.counts.failed, 0)} label="to fix" tone="critical" />
+                </div>
+              </div>
+            </div>
+            <div className="mt-5">
+              <Band>Score by CV</Band>
+              <div className="mt-2">
+                <CvScores rows={ranked.map((c) => ({ label: c.title, score: c.report.score }))} />
+              </div>
+            </div>
+          </>
+        )}
+      </Sheet>
+
+      {!single &&
+        bundle.cvs.map((cv) => (
+          <Sheet key={cv.docId} fresh>
+            <header className="flex items-start justify-between gap-6 border-b border-slate-200 pb-2">
+              <div className="min-w-0">
+                <h2 className="font-display text-base font-bold leading-tight">{cv.title}</h2>
+                <div className="text-[10px] text-ink-mute">
+                  {cv.person}
+                  {cv.role ? ` — ${cv.role}` : ''}
+                </div>
+              </div>
+              <div className="shrink-0 text-right text-[10px] text-ink-mute">{prettyDate(bundle.at)}</div>
+            </header>
+            <CvBody cv={cv} bundle={bundle} />
+          </Sheet>
+        ))}
     </div>
   );
 }
