@@ -215,7 +215,7 @@ export default function CvEditor({ repo, docId }: { repo: Repo; docId: string })
           docs={[{ ...doc, data: cv as unknown as DocumentRecord['data'] }]}
           only={doc.id}
           onClose={() => setScoring(false)}
-          onPrint={(node, name) => print(node, name, 'A4')}
+          onPrint={(node, name, paper) => print(node, name, paper)}
           onRecord={async (scores) => {
             // Through the editor's own setter, so the score is filed by the
             // same autosave that writes every other edit — and the CV being

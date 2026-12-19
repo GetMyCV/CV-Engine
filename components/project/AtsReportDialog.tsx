@@ -5,7 +5,7 @@ import Icon from '@/components/ui/Icon';
 import AtsReportSheet from '@/components/ats/AtsReportSheet';
 import FitWidth from '@/components/ats/FitWidth';
 import type { DocumentRecord, Project } from '@/lib/types';
-import { AUDIENCES, buildReport, reportable, reportText, type Audience } from '@/lib/ats/report';
+import { AUDIENCES, PAPERS, buildReport, paperById, reportable, reportText, type Audience, type Paper } from '@/lib/ats/report';
 import { baseName, whoFor } from '@/lib/export/bundle';
 import { cx, downloadBlob } from '@/lib/utils';
 
@@ -31,12 +31,13 @@ export default function AtsReportDialog({
   only?: string;
   onClose: () => void;
   /** Hands the laid-out report to the print window. */
-  onPrint: (node: React.ReactNode, name: string) => Promise<void> | void;
+  onPrint: (node: React.ReactNode, name: string, paper: Paper) => Promise<void> | void;
   /** Stores each CV's score against it, so the next report can show the climb. */
   onRecord: (reports: { docId: string; score: number; grade: 'Excellent' | 'Good' | 'Needs work' | 'Poor' }[]) => Promise<void>;
 }) {
   const cvs = useMemo(() => reportable(docs), [docs]);
   const [audience, setAudience] = useState<Audience>('client');
+  const [paper, setPaper] = useState<Paper>('A4');
   const [picked, setPicked] = useState<Set<string>>(() => new Set(only ? [only] : cvs.map((d) => d.id)));
   const [busy, setBusy] = useState(false);
 
@@ -55,7 +56,8 @@ export default function AtsReportDialog({
   const fileBase = () => {
     const first = chosen[0];
     const who = first ? baseName(whoFor(first, project), first.title) : 'ATS-Report';
-    return chosen.length === 1 ? `${who}-ATS-Report` : `${who}-ATS-Report-${chosen.length}-CVs`;
+    const scope = chosen.length === 1 ? '' : `-${chosen.length}-CVs`;
+    return `${who}-ATS-Report${scope}${paper === 'A5' ? '-A5' : ''}`;
   };
 
   const remember = async () => {
@@ -66,7 +68,7 @@ export default function AtsReportDialog({
     setBusy(true);
     try {
       await remember();
-      await onPrint(<AtsReportSheet bundle={bundle} />, fileBase());
+      await onPrint(<AtsReportSheet bundle={bundle} paper={paper} />, fileBase(), paper);
     } finally {
       setBusy(false);
     }
@@ -133,6 +135,26 @@ export default function AtsReportDialog({
                   </label>
                 ))}
               </div>
+              <div className="mt-3">
+                <div className="label">Paper</div>
+                <div className="mt-1.5 flex gap-2">
+                  {PAPERS.map((pp) => (
+                    <label
+                      key={pp.id}
+                      className={cx(
+                        'flex flex-1 cursor-pointer items-start gap-2 rounded-xl border p-2.5 transition-colors',
+                        paper === pp.id ? 'border-brand-500 bg-brand-50/60' : 'border-slate-200 hover:border-slate-300',
+                      )}
+                    >
+                      <input type="radio" name="ats-paper" className="mt-0.5" checked={paper === pp.id} onChange={() => setPaper(pp.id)} />
+                      <span>
+                        <span className="block text-sm font-medium">{pp.label}</span>
+                        <span className="block text-[11px] text-ink-mute">{pp.hint}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
             </fieldset>
 
             {/* ------------------------------------------ which CVs are in */}
@@ -172,8 +194,8 @@ export default function AtsReportDialog({
             <div>
               <div className="label">Preview</div>
               <div className="mt-2 max-h-[55vh] overflow-y-auto rounded-xl bg-slate-100 p-3 sm:p-4">
-                <FitWidth width={794}>
-                  <AtsReportSheet bundle={bundle} />
+                <FitWidth width={paperById(paper).width}>
+                  <AtsReportSheet bundle={bundle} paper={paper} />
                 </FitWidth>
               </div>
               <p className="mt-2 text-[11px] text-ink-mute">

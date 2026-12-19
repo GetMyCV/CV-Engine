@@ -26,6 +26,34 @@ import { nowIso } from '../utils';
 
 export type Audience = 'client' | 'internal';
 
+/**
+ * The paper a report is made for.
+ *
+ * A4 is the full report. A5 is half the sheet, and the point of it is that one
+ * CV lands on one page — so it is not the A4 page shrunk (that puts the body
+ * text near 7pt) but a shorter report: the score, where it comes from, the
+ * keywords and what to fix. The bands that explain and reassure are A4's.
+ */
+export type Paper = 'A4' | 'A5';
+
+export const PAPERS: { id: Paper; label: string; hint: string; width: number; height: number }[] = [
+  { id: 'A4', label: 'A4', hint: 'The full report: everything, including what each category means.', width: 794, height: 1123 },
+  { id: 'A5', label: 'A5', hint: 'A short summary per CV: score, categories, keywords and what to fix. One sheet unless there is a lot to fix.', width: 559, height: 794 },
+];
+
+export const paperById = (id: Paper) => PAPERS.find((p) => p.id === id)!;
+
+/**
+ * Nothing is cut to make A5 fit.
+ *
+ * A typical CV lands on one sheet because A5 leaves out the bands that explain
+ * and reassure rather than because the findings are trimmed. A CV with a dozen
+ * things wrong runs onto a second sheet, which is the honest outcome — the
+ * alternative is a report that looks clean by hiding what it found. Every band
+ * and every item refuses to split, so a second sheet starts between two
+ * findings and never through the middle of one.
+ */
+
 export const AUDIENCES: { id: Audience; label: string; hint: string }[] = [
   { id: 'client', label: 'For the client', hint: 'Score, what it means and the fixes in plain words. No weights, no internal notes.' },
   { id: 'internal', label: 'For us', hint: 'Every check including the passes, the weights behind the score, and the full keyword table.' },
